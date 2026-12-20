@@ -7,7 +7,7 @@ import pytest
 # Skip all tests if z3 is not installed
 z3 = pytest.importorskip("z3")
 
-from axiom.spec.models import (
+from axiom.spec.models import (  # noqa: E402
     Example,
     Interface,
     Invariant,
@@ -16,7 +16,7 @@ from axiom.spec.models import (
     Returns,
     Spec,
 )
-from axiom.verify.formal import (
+from axiom.verify.formal import (  # noqa: E402
     FormalVerificationResult,
     Z3Translator,
     can_verify_formally,
@@ -191,12 +191,14 @@ class TestVerifyFormally:
 
     def test_verify_trivially_true(self) -> None:
         """Test verifying a trivially true invariant."""
-        spec = _make_spec([
-            Invariant(
-                description="Output is always non-negative squared",
-                check="output * output >= 0",
-            )
-        ])
+        spec = _make_spec(
+            [
+                Invariant(
+                    description="Output is always non-negative squared",
+                    check="output * output >= 0",
+                )
+            ]
+        )
         results = verify_formally(spec)
         assert len(results) == 1
         # This should be proved (x^2 >= 0 is always true)
@@ -204,12 +206,14 @@ class TestVerifyFormally:
 
     def test_verify_with_counterexample(self) -> None:
         """Test finding a counterexample."""
-        spec = _make_spec([
-            Invariant(
-                description="Output is always positive",
-                check="output > 0",
-            )
-        ])
+        spec = _make_spec(
+            [
+                Invariant(
+                    description="Output is always positive",
+                    check="output > 0",
+                )
+            ]
+        )
         results = verify_formally(spec)
         assert len(results) == 1
         # Z3 should find counterexample (output = 0 or negative)
@@ -217,12 +221,14 @@ class TestVerifyFormally:
 
     def test_verify_no_check_expression(self) -> None:
         """Test invariant without check expression."""
-        spec = _make_spec([
-            Invariant(
-                description="Some property",
-                check=None,
-            )
-        ])
+        spec = _make_spec(
+            [
+                Invariant(
+                    description="Some property",
+                    check=None,
+                )
+            ]
+        )
         results = verify_formally(spec)
         assert len(results) == 1
         assert results[0].status == "unsupported"
@@ -230,10 +236,12 @@ class TestVerifyFormally:
 
     def test_verify_multiple_invariants(self) -> None:
         """Test verifying multiple invariants."""
-        spec = _make_spec([
-            Invariant(description="First", check="output >= 0"),
-            Invariant(description="Second", check="output <= 100"),
-        ])
+        spec = _make_spec(
+            [
+                Invariant(description="First", check="output >= 0"),
+                Invariant(description="Second", check="output <= 100"),
+            ]
+        )
         results = verify_formally(spec)
         assert len(results) == 2
 

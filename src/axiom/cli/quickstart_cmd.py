@@ -143,7 +143,7 @@ def quickstart(ctx: click.Context, path: str, name: str | None) -> None:
         output_path.write_text(final_code, encoding="utf-8")
 
         click.echo(f"  ✓ Generated code in {result.duration_ms}ms")
-        click.echo(f"  ✓ Wrote: generated/hello_world.py")
+        click.echo("  ✓ Wrote: generated/hello_world.py")
         click.echo("")
 
         # Show generated code preview
@@ -167,10 +167,14 @@ def quickstart(ctx: click.Context, path: str, name: str | None) -> None:
         verify_result = verify_spec(spec, final_code, settings)
 
         if verify_result.success:
-            click.echo(f"  ✓ {verify_result.examples_passed}/{verify_result.examples_total} examples passed")
-            click.echo(f"  ✓ {verify_result.invariants_passed}/{verify_result.invariants_total} invariants passed")
+            click.echo(
+                f"  ✓ {verify_result.examples_passed}/{verify_result.examples_total} examples passed"
+            )
+            click.echo(
+                f"  ✓ {verify_result.invariants_passed}/{verify_result.invariants_total} invariants passed"
+            )
         else:
-            click.echo(f"  ✗ Verification failed")
+            click.echo("  ✗ Verification failed")
             for ex in verify_result.example_results:
                 if ex.status.value == "failed":
                     click.echo(f"    - Example '{ex.name}': {ex.error_message}")

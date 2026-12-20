@@ -124,7 +124,9 @@ def _suggest_fixes(source: str, diagnostic: lsp.Diagnostic) -> list[SpecFix]:
     # Fix invalid function name
     if "invalid function name" in message:
         # Extract the invalid name and suggest a valid version
-        line_content = lines[diagnostic.range.start.line] if diagnostic.range.start.line < len(lines) else ""
+        line_content = (
+            lines[diagnostic.range.start.line] if diagnostic.range.start.line < len(lines) else ""
+        )
         name_match = re.search(r"function_name:\s*['\"]?(\w+)", line_content)
         if name_match:
             invalid_name = name_match.group(1)
@@ -276,7 +278,16 @@ def _get_source_actions(source: str, document_uri: str) -> list[lsp.CodeAction]:
 
     # Suggest organizing sections in canonical order
     sections_found = []
-    canonical_order = ["axiom", "metadata", "intent", "interface", "examples", "invariants", "constraints", "dependencies"]
+    canonical_order = [
+        "axiom",
+        "metadata",
+        "intent",
+        "interface",
+        "examples",
+        "invariants",
+        "constraints",
+        "dependencies",
+    ]
 
     for section in canonical_order:
         for i, line in enumerate(lines):

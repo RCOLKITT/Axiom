@@ -22,55 +22,55 @@ if _generated_dir.exists() and str(_project_root) not in sys.path:
 try:
     from generated.camel_to_snake import camel_to_snake
     from generated.chunk_list import chunk_list
+    from generated.clamp import clamp
+    from generated.clean_code import clean_code
+    from generated.compare_values import compare_values
+    from generated.compare_versions import compare_versions
     from generated.compute_spec_hash import compute_spec_hash
     from generated.count_lines import count_lines
+    from generated.detect_cycle import detect_cycle
+    from generated.diff_dicts import diff_dicts
     from generated.escape_regex import escape_regex
     from generated.extract_code import extract_code
+    from generated.extract_imports import extract_imports
+    from generated.extract_urls import extract_urls
     from generated.flatten_list import flatten_list
+    from generated.format_bytes import format_bytes
     from generated.format_duration import format_duration
+    from generated.format_example import format_example
+    from generated.format_failure import format_failure
+    from generated.format_invariant import format_invariant
+    from generated.format_type_annotation import format_type_annotation
     from generated.format_value import format_value
+    from generated.generate_default_value import generate_default_value
+    from generated.generate_error_value import generate_error_value
+    from generated.group_by import group_by
+    from generated.hash_content import hash_content
+    from generated.indent_text import indent_text
     from generated.is_close_value import is_close_value
+    from generated.is_valid_email import is_valid_email
+    from generated.lerp import lerp
     from generated.merge_dicts import merge_dicts
     from generated.normalize_path import normalize_path
+    from generated.normalize_type import normalize_type
+    from generated.parse_function_signature import parse_function_signature
+    from generated.parse_json_safely import parse_json_safely
+    from generated.parse_version import parse_version
     from generated.pluralize import pluralize
+    from generated.redact_secrets import redact_secrets
+    from generated.retry_config import retry_config
     from generated.safe_get import safe_get
+    from generated.sanitize_filename import sanitize_filename
     from generated.slugify import slugify
     from generated.snake_to_camel import snake_to_camel
     from generated.strip_ansi import strip_ansi
     from generated.topological_sort import topological_sort
-    from generated.validate_python_identifier import validate_python_identifier
-    from generated.generate_default_value import generate_default_value
-    from generated.generate_error_value import generate_error_value
-    from generated.type_to_isinstance import type_to_isinstance
-    from generated.indent_text import indent_text
-    from generated.clean_code import clean_code
-    from generated.extract_imports import extract_imports
-    from generated.format_bytes import format_bytes
-    from generated.format_invariant import format_invariant
-    from generated.format_type_annotation import format_type_annotation
-    from generated.group_by import group_by
-    from generated.lerp import lerp
-    from generated.parse_function_signature import parse_function_signature
-    from generated.parse_json_safely import parse_json_safely
-    from generated.parse_version import parse_version
     from generated.truncate_string import truncate_string
-    from generated.values_equal import values_equal
-    from generated.compare_versions import compare_versions
-    from generated.diff_dicts import diff_dicts
-    from generated.extract_urls import extract_urls
-    from generated.format_failure import format_failure
-    from generated.is_valid_email import is_valid_email
-    from generated.redact_secrets import redact_secrets
-    from generated.sanitize_filename import sanitize_filename
-    from generated.clamp import clamp
+    from generated.type_to_isinstance import type_to_isinstance
     from generated.unique_ordered import unique_ordered
-    from generated.hash_content import hash_content
-    from generated.compare_values import compare_values
-    from generated.normalize_type import normalize_type
+    from generated.validate_python_identifier import validate_python_identifier
+    from generated.values_equal import values_equal
     from generated.wrap_text import wrap_text
-    from generated.detect_cycle import detect_cycle
-    from generated.retry_config import retry_config
-    from generated.format_example import format_example
 
     _GENERATED_AVAILABLE = True
 except ImportError:
@@ -262,7 +262,17 @@ except ImportError:
         if generic_match:
             return generic_match.group(1).strip()
         stripped = response.strip()
-        indicators = ["def ", "class ", "import ", "from ", "return ", "if ", "for ", "while ", "    "]
+        indicators = [
+            "def ",
+            "class ",
+            "import ",
+            "from ",
+            "return ",
+            "if ",
+            "for ",
+            "while ",
+            "    ",
+        ]
         if any(ind in stripped for ind in indicators):
             return stripped
         return ""
@@ -275,9 +285,7 @@ except ImportError:
             return False
         if not name.isidentifier():
             return False
-        if keyword.iskeyword(name):
-            return False
-        return True
+        return not keyword.iskeyword(name)
 
     def generate_default_value(type_str: str | None) -> object:
         """Fallback: generate default value for a type."""
@@ -370,19 +378,20 @@ except ImportError:
                 imports.append(stripped)
         return imports
 
-    def format_bytes(size: int, binary: bool = True) -> str:
+    def format_bytes(size: int, binary: bool) -> str:
         """Fallback: format byte size to human readable."""
         if size == 0:
             return "0 B"
         base = 1024 if binary else 1000
         units = ["B", "KiB", "MiB", "GiB", "TiB"] if binary else ["B", "KB", "MB", "GB", "TB"]
+        value = float(size)
         for unit in units:
-            if size < base:
+            if value < base:
                 if unit == "B":
                     return f"{size} {unit}"
-                return f"{size:.1f} {unit}"
-            size /= base
-        return f"{size:.1f} {units[-1]}"
+                return f"{value:.1f} {unit}"
+            value /= base
+        return f"{value:.1f} {units[-1]}"
 
     def format_invariant(description: str, check: str | None) -> str:
         """Fallback: format an invariant for display."""
@@ -390,44 +399,54 @@ except ImportError:
             return f"- {description}\n  Check: `{check}`"
         return f"- {description}"
 
-    def format_type_annotation(type_str: str) -> str:
+    def format_type_annotation(type_str: str, verbose: bool) -> str:
         """Fallback: format a type annotation."""
         return type_str
 
-    def group_by(items: list[Any], key: str) -> dict[Any, list[Any]]:
+    def group_by(items: list[dict[str, Any]], key: str) -> dict[str, list[dict[str, Any]]]:
         """Fallback: group items by a key."""
-        result: dict[Any, list[Any]] = {}
+        result: dict[str, list[dict[str, Any]]] = {}
         for item in items:
-            k = item.get(key) if isinstance(item, dict) else getattr(item, key, None)
+            if key not in item:
+                raise KeyError(f"Key '{key}' not found in item {item}")
+            k = item[key]
             if k not in result:
                 result[k] = []
             result[k].append(item)
         return result
 
-    def lerp(a: float, b: float, t: float) -> float:
+    def lerp(start: float, end: float, t: float) -> float:
         """Fallback: linear interpolation."""
-        return a + (b - a) * t
+        return start + (end - start) * t
 
     def parse_function_signature(signature: str) -> dict[str, Any]:
         """Fallback: parse a function signature."""
         return {"name": "", "params": [], "return_type": None}
 
-    def parse_json_safely(text: str, default: Any = None) -> Any:
+    def parse_json_safely(text: str, default: Any) -> Any:
         """Fallback: safely parse JSON."""
         import json
+
         try:
             return json.loads(text)
         except (json.JSONDecodeError, TypeError):
             return default
 
-    def parse_version(version: str) -> tuple[int, int, int]:
+    def parse_version(version: str) -> dict[str, Any]:
         """Fallback: parse semantic version."""
-        parts = version.lstrip("v").split(".")
-        return (
-            int(parts[0]) if len(parts) > 0 else 0,
-            int(parts[1]) if len(parts) > 1 else 0,
-            int(parts[2].split("-")[0]) if len(parts) > 2 else 0,
-        )
+        import re
+
+        match = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([^+]+))?(?:\+(.+))?$", version)
+        if not match:
+            raise ValueError(f"Invalid version format: {version}")
+        major, minor, patch, prerelease, build = match.groups()
+        return {
+            "major": int(major),
+            "minor": int(minor) if minor is not None else 0,
+            "patch": int(patch) if patch is not None else 0,
+            "prerelease": prerelease,
+            "build": build,
+        }
 
     def truncate_string(text: str, max_length: int, ellipsis: str) -> str:
         """Fallback: truncate string with ellipsis."""
@@ -456,13 +475,15 @@ except ImportError:
                 if not values_equal(actual[key], expected_value):
                     return False
             return True
-        return actual == expected
+        return bool(actual == expected)
 
     def compare_versions(v1: str, v2: str) -> int:
         """Fallback: compare two semantic versions."""
+
         def parse(v: str) -> tuple[int, ...]:
             parts = v.lstrip("v").split("-")[0].split(".")
             return tuple(int(p) for p in parts if p.isdigit())
+
         p1, p2 = parse(v1), parse(v2)
         # Pad to same length
         max_len = max(len(p1), len(p2))
@@ -492,6 +513,7 @@ except ImportError:
     def extract_urls(text: str) -> list[str]:
         """Fallback: extract all URLs from text."""
         import re
+
         pattern = r'(https?://|ftp://)[^\s<>"{}|\\^`\[\]]+'
         urls = re.findall(pattern, text)
         seen: set[str] = set()
@@ -502,7 +524,9 @@ except ImportError:
                 result.append(url)
         return result
 
-    def format_failure(test_name: str, expected: Any, actual: Any, error_message: str | None) -> str:
+    def format_failure(
+        test_name: str, expected: Any, actual: Any, error_message: str | None
+    ) -> str:
         """Fallback: format a test failure message."""
         lines = [f"FAILED: {test_name}"]
         lines.append(f"  Expected: {repr(expected) if isinstance(expected, str) else expected}")
@@ -514,6 +538,7 @@ except ImportError:
     def is_valid_email(email: str) -> bool:
         """Fallback: check if string is a valid email address."""
         import re
+
         if not email or "@" not in email:
             return False
         if email.count("@") != 1:
@@ -539,15 +564,37 @@ except ImportError:
                 result[k] = v
         return result
 
-    def sanitize_filename(name: str, replacement: str = "_") -> str:
+    def sanitize_filename(name: str, replacement: str) -> str:
         """Fallback: sanitize a string for use as a filename."""
         import re
+
         if not name:
             return ""
         # Reserved names on Windows
-        reserved = {"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4",
-                    "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
-                    "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
+        reserved = {
+            "CON",
+            "PRN",
+            "AUX",
+            "NUL",
+            "COM1",
+            "COM2",
+            "COM3",
+            "COM4",
+            "COM5",
+            "COM6",
+            "COM7",
+            "COM8",
+            "COM9",
+            "LPT1",
+            "LPT2",
+            "LPT3",
+            "LPT4",
+            "LPT5",
+            "LPT6",
+            "LPT7",
+            "LPT8",
+            "LPT9",
+        }
         # Remove invalid characters
         result = re.sub(r'[\\/:*?"<>|]', replacement, name)
         # Handle reserved names
@@ -583,7 +630,7 @@ except ImportError:
         """Fallback: compute SHA-256 hash of content."""
         return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
-    def compare_values(expected: Any, actual: Any, tolerance: float = 0.0) -> bool:
+    def compare_values(expected: Any, actual: Any, tolerance: float) -> bool:
         """Fallback: compare two values with optional tolerance for floats."""
         if expected is None and actual is None:
             return True
@@ -593,7 +640,7 @@ except ImportError:
             if tolerance > 0:
                 return abs(expected - actual) <= tolerance
             return expected == actual
-        return expected == actual
+        return bool(expected == actual)
 
     def normalize_type(type_str: str) -> str:
         """Fallback: normalize type string to standard form."""
@@ -610,17 +657,18 @@ except ImportError:
         }
         return mappings.get(type_lower, type_str)
 
-    def wrap_text(text: str, width: int = 80) -> str:
+    def wrap_text(text: str, width: int) -> str:
         """Fallback: wrap text to specified width."""
         if not text or width <= 0:
             return text
         import textwrap
+
         return textwrap.fill(text, width=width)
 
     def detect_cycle(graph: dict[str, list[str]]) -> bool:
         """Fallback: detect if a directed graph contains a cycle."""
         WHITE, GRAY, BLACK = 0, 1, 2
-        color: dict[str, int] = {node: WHITE for node in graph}
+        color: dict[str, int] = dict.fromkeys(graph, WHITE)
 
         def dfs(node: str) -> bool:
             color[node] = GRAY
@@ -634,19 +682,12 @@ except ImportError:
             color[node] = BLACK
             return False
 
-        for node in graph:
-            if color[node] == WHITE and dfs(node):
-                return True
-        return False
+        return any(color[node] == WHITE and dfs(node) for node in graph)
 
-    def retry_config(
-        attempt: int,
-        base_delay: float = 1.0,
-        max_delay: float = 60.0,
-        jitter: bool = False
-    ) -> float:
+    def retry_config(attempt: int, base_delay: float, max_delay: float, jitter: bool) -> float:
         """Fallback: calculate retry delay with exponential backoff."""
         import random
+
         if attempt <= 0:
             delay = base_delay / 2
         else:

@@ -326,7 +326,7 @@ def _generate_test_harness(
     call_args = ", ".join(f"inputs['{k}']" for k in example.input)
 
     if is_async:
-        harness = f'''
+        harness = f"""
 import {{ {func_name} }} from './function';
 
 async function runTest() {{
@@ -350,9 +350,9 @@ runTest().catch(e => {{
         error: e.message || String(e)
     }}));
 }});
-'''
+"""
     else:
-        harness = f'''
+        harness = f"""
 import {{ {func_name} }} from './function';
 
 const inputs = {inputs_json};
@@ -366,7 +366,7 @@ try {{
         error: e.message || String(e)
     }}));
 }}
-'''
+"""
 
     return harness
 

@@ -120,7 +120,9 @@ def _get_section_range(lines: list[str], section_name: str, start_line: int) -> 
 
     return lsp.Range(
         start=lsp.Position(line=start_line, character=0),
-        end=lsp.Position(line=end_line, character=len(lines[end_line]) if end_line < len(lines) else 0),
+        end=lsp.Position(
+            line=end_line, character=len(lines[end_line]) if end_line < len(lines) else 0
+        ),
     )
 
 
@@ -194,7 +196,9 @@ def _get_section_children(
     elif section_name == "examples" and isinstance(section_data, list):
         # Add each example as a child
         for i, example in enumerate(section_data):
-            name = example.get("name", f"example_{i}") if isinstance(example, dict) else f"example_{i}"
+            name = (
+                example.get("name", f"example_{i}") if isinstance(example, dict) else f"example_{i}"
+            )
             line_num = _find_list_item_name(lines, start_line, name)
             if line_num is not None:
                 children.append(
@@ -232,7 +236,9 @@ def _get_section_children(
                         ),
                         selection_range=lsp.Range(
                             start=lsp.Position(line=line_num, character=0),
-                            end=lsp.Position(line=line_num, character=min(30, len(lines[line_num]))),
+                            end=lsp.Position(
+                                line=line_num, character=min(30, len(lines[line_num]))
+                            ),
                         ),
                     )
                 )
@@ -240,7 +246,9 @@ def _get_section_children(
     elif section_name == "dependencies" and isinstance(section_data, list):
         # Add each dependency as a child
         for i, dep in enumerate(section_data):
-            name = dep.get("name", f"dependency_{i}") if isinstance(dep, dict) else f"dependency_{i}"
+            name = (
+                dep.get("name", f"dependency_{i}") if isinstance(dep, dict) else f"dependency_{i}"
+            )
             line_num = _find_list_item_name(lines, start_line, name)
             if line_num is not None:
                 children.append(
