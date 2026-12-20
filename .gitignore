@@ -80,3 +80,6 @@ logs/
 
 # Ruff
 .ruff_cache/
+
+# Hypothesis example database (local test cache)
+.hypothesis/
