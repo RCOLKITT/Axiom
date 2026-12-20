@@ -40,13 +40,11 @@ of the declared types.
 Respond with JSON only, in this form:
 {"candidates": [{"input": {"param": "value"}, "reason": "which invariant this targets and why"}]}"""
 
-_JSON_TYPES: dict[str, tuple[type, ...]] = {
+_SCALAR_TYPES: dict[str, tuple[type, ...]] = {
     "str": (str,),
     "int": (int,),
     "float": (int, float),
     "bool": (bool,),
-    "list": (list,),
-    "dict": (dict,),
 }
 
 
@@ -129,8 +127,8 @@ def unreviewable_reason(spec: Spec) -> str | None:
     Returns:
         A reason, or None if the spec can be reviewed.
     """
-    if spec.is_fastapi:
-        return "adversarial review supports function specs only"
+    if spec.is_fastapi or spec.metadata.target != "python:function":
+        return "adversarial review supports Python function specs only"
     if not any(inv.check for inv in spec.invariants):
         return (
             "the spec has no invariant with a 'check' expression, "
@@ -163,10 +161,75 @@ def _parse_candidates(response: str) -> list[Candidate]:
         ) from e
 
 
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """Split a type annotation on a separator that is not inside brackets.
+
+    Args:
+        text: The annotation text.
+        separator: A single-character separator such as "|" or ",".
+
+    Returns:
+        The stripped parts.
+    """
+    parts: list[str] = []
+    depth = 0
+    current = ""
+    for char in text:
+        if char == separator and depth == 0:
+            parts.append(current.strip())
+            current = ""
+            continue
+        depth += char == "["
+        depth -= char == "]"
+        current += char
+    parts.append(current.strip())
+    return parts
+
+
+def _value_fits(value: Any, annotation: str) -> bool:
+    """Check a JSON value against a declared type, including container elements.
+
+    A type this function does not recognise never fits, so an input is only
+    run when it is known to be a fair one for the function.
+
+    Args:
+        value: The proposed JSON value.
+        annotation: The declared type, such as "list[int]" or "str | None".
+
+    Returns:
+        True if the value is a valid instance of the declared type.
+    """
+    members = _split_top_level(annotation.strip(), "|")
+    if len(members) > 1:
+        return any(_value_fits(value, member) for member in members)
+
+    text = members[0]
+    base, _, rest = text.partition("[")
+    base = base.strip().split(".")[-1].lower()
+    args = _split_top_level(rest[:-1], ",") if rest.endswith("]") else []
+
+    if base == "none":
+        return value is None
+    if base in ("any", "object"):
+        return True
+    if base == "optional" and len(args) == 1:
+        return value is None or _value_fits(value, args[0])
+    if base in _SCALAR_TYPES:
+        expected = _SCALAR_TYPES[base]
+        return isinstance(value, expected) and (bool in expected or not isinstance(value, bool))
+    if base == "list" and len(args) <= 1:
+        return isinstance(value, list) and all(_value_fits(item, args[0]) for item in value if args)
+    if base == "dict" and len(args) in (0, 2):
+        return isinstance(value, dict) and all(
+            _value_fits(key, args[0]) and _value_fits(item, args[1])
+            for key, item in value.items()
+            if args
+        )
+    return False
+
+
 def _fits_interface(candidate: Candidate, param_types: dict[str, str]) -> bool:
     """Check that a candidate supplies every parameter with a value of its declared type.
-
-    Parameters whose declared type is not a plain JSON type are not type-checked.
 
     Args:
         candidate: The proposed input.
@@ -177,14 +240,7 @@ def _fits_interface(candidate: Candidate, param_types: dict[str, str]) -> bool:
     """
     if set(candidate.input) != set(param_types):
         return False
-    for name, value in candidate.input.items():
-        declared = param_types[name].strip().lower()
-        expected = _JSON_TYPES.get(declared.split("[")[0])
-        if expected is None:
-            continue
-        if not isinstance(value, expected) or (isinstance(value, bool) and bool not in expected):
-            return False
-    return True
+    return all(_value_fits(value, param_types[name]) for name, value in candidate.input.items())
 
 
 def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> AdversarialResult:
@@ -216,9 +272,10 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
         spec.metadata.target
     )
     limit = settings.verification.adversarial_candidates
+    description = build_spec_description(spec, include_intent=not settings.security.strip_intent)
     user_prompt = (
         f"Propose up to {limit} inputs.\n\n"
-        f"<specification>\n{build_spec_description(spec)}\n</specification>\n\n"
+        f"<specification>\n{description}\n</specification>\n\n"
         f"<implementation>\n{code}\n</implementation>"
     )
     response = call_llm(

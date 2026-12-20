@@ -370,3 +370,196 @@ class TestGenerationRetryLoop:
         assert result.attempts == 2
         assert "max(0," in result.code
         assert "{'value': -5}" in prompts[1]
+
+
+class TestInputValidation:
+    @pytest.mark.parametrize(
+        ("value", "annotation", "fits"),
+        [
+            ([1, 2], "list[int]", True),
+            (["x"], "list[int]", False),
+            ([], "list[int]", True),
+            ([[1], [2, 3]], "list[list[int]]", True),
+            ([[1], ["x"]], "list[list[int]]", False),
+            ({"a": 1}, "dict[str, int]", True),
+            ({"a": "b"}, "dict[str, int]", False),
+            ({"a": [1]}, "dict[str, list[int]]", True),
+            ({"a": 1}, "dict", True),
+            (None, "Optional[int]", True),
+            (3, "Optional[int]", True),
+            ("x", "Optional[int]", False),
+            (None, "int | None", True),
+            ("x", "int | str", True),
+            (1.5, "int | str", False),
+            (2, "float", True),
+            (True, "float", False),
+            ("x", "Any", True),
+            ("2024-01-01", "datetime", False),
+            ([1], "tuple[int]", False),
+        ],
+    )
+    def test_value_fits(self, value: Any, annotation: str, fits: bool) -> None:
+        assert adversarial._value_fits(value, annotation) is fits
+
+    def test_wrong_element_type_is_not_run(
+        self, monkeypatch: pytest.MonkeyPatch, settings: Settings
+    ) -> None:
+        """A correct function must not be failed by an input its signature excludes."""
+        list_spec = parse_spec(
+            SPEC_TEXT.replace(
+                'type: int\n      description: "Number to clamp"',
+                'type: list[int]\n      description: "Numbers"',
+            )
+            .replace("value: 50\n    expected_output: 50", "value: [50]\n    expected_output: 50")
+            .replace(
+                "value: 150\n    expected_output: 100", "value: [100]\n    expected_output: 100"
+            )
+            .replace("0 <= output <= 100", "isinstance(output, int)")
+        )
+        code = "def clamp_percent(value: list[int]) -> int:\n    return value[0]\n"
+        _mock_model(monkeypatch, [{"value": ["x"]}])
+
+        result = run_adversarial_review(list_spec, code, settings)
+
+        assert result.invalid == 1
+        assert result.confirmed == []
+
+
+class TestScopeAndPrivacy:
+    def test_typescript_spec_cannot_be_reviewed(self) -> None:
+        ts_spec = parse_spec(SPEC_TEXT.replace("python:function", "typescript:function"))
+
+        assert "Python function specs only" in (unreviewable_reason(ts_spec) or "")
+
+    def test_strip_intent_keeps_intent_out_of_the_prompt(
+        self, monkeypatch: pytest.MonkeyPatch, spec: Spec, settings: Settings
+    ) -> None:
+        settings.security.strip_intent = True
+        calls = _mock_model(monkeypatch, [])
+
+        run_adversarial_review(spec, CORRECT_CODE, settings)
+
+        assert "limited to the range" not in calls[0]["user_prompt"]
+        assert "0 <= output <= 100" in calls[0]["user_prompt"]
+
+    def test_intent_is_sent_by_default(
+        self, monkeypatch: pytest.MonkeyPatch, spec: Spec, settings: Settings
+    ) -> None:
+        calls = _mock_model(monkeypatch, [])
+
+        run_adversarial_review(spec, CORRECT_CODE, settings)
+
+        assert "limited to the range" in calls[0]["user_prompt"]
+
+
+class TestCommandGuards:
+    def _project(self, tmp_path: Path, code: str | None = None) -> None:
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "generated").mkdir()
+        (tmp_path / "specs" / "clamp_percent.axiom").write_text(SPEC_TEXT, encoding="utf-8")
+        if code:
+            (tmp_path / "generated" / "clamp_percent.py").write_text(code, encoding="utf-8")
+
+    def test_verify_rejects_sandboxed_with_adversarial(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._project(tmp_path, CORRECT_CODE)
+        monkeypatch.chdir(tmp_path)
+        calls = _mock_model(monkeypatch, [{"value": -5}])
+
+        result = CliRunner().invoke(
+            cli, ["verify", "specs/clamp_percent.axiom", "--sandboxed", "--adversarial"]
+        )
+
+        assert result.exit_code != 0
+        assert "cannot run with --sandboxed" in result.output
+        assert calls == []
+
+    def test_build_rejects_adversarial_with_no_verify(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._project(tmp_path)
+        monkeypatch.chdir(tmp_path)
+
+        result = CliRunner().invoke(
+            cli, ["build", "specs/clamp_percent.axiom", "--adversarial", "--no-verify"]
+        )
+
+        assert result.exit_code != 0
+        assert "cannot be combined with --no-verify" in result.output
+
+    def test_build_local_only_never_calls_the_reviewer(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._project(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        calls = _mock_model(monkeypatch, [{"value": -5}])
+
+        result = CliRunner().invoke(
+            cli, ["build", "specs/clamp_percent.axiom", "--adversarial", "--local-only"]
+        )
+
+        assert result.exit_code != 0
+        assert "local-only mode forbids" in result.output
+        assert calls == []
+
+
+class TestBuildCommand:
+    def _project(self, tmp_path: Path) -> None:
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "specs" / "clamp_percent.axiom").write_text(SPEC_TEXT, encoding="utf-8")
+
+    def _mock_generation(self, monkeypatch: pytest.MonkeyPatch, code: str) -> list[dict]:
+        from axiom.codegen import generator
+
+        calls: list[dict] = []
+
+        def fake_generation(**kwargs: Any) -> str:
+            calls.append(kwargs)
+            return f"```python\n{code}\n```"
+
+        monkeypatch.setattr(generator, "call_llm", fake_generation)
+        return calls
+
+    def test_reviewer_defaults_to_the_model_override_and_review_is_recorded(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._project(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        self._mock_generation(monkeypatch, CORRECT_CODE)
+        review_calls = _mock_model(monkeypatch, [{"value": -5}])
+
+        result = CliRunner().invoke(
+            cli, ["build", "specs/clamp_percent.axiom", "--adversarial", "--model", "writer-model"]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert review_calls
+        assert {call["model"] for call in review_calls} == {"writer-model"}
+        entries = read_entries(tmp_path / ".axiom" / "ledger.jsonl")
+        assert entries[-1].adversarial is not None
+        assert entries[-1].success is True
+
+    def test_cached_code_is_still_reviewed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A build without the flag fills the cache; a later --adversarial build reviews the hit."""
+        self._project(tmp_path)
+        # Property tests off, so the reviewer is what has to catch the bug
+        (tmp_path / "axiom.toml").write_text(
+            "[verification]\nrun_invariants = false\n", encoding="utf-8"
+        )
+        monkeypatch.chdir(tmp_path)
+        generation_calls = self._mock_generation(monkeypatch, BUGGY_CODE)
+        review_calls = _mock_model(monkeypatch, [{"value": -5}])
+        runner = CliRunner()
+        spec_arg = "specs/clamp_percent.axiom"
+
+        first = runner.invoke(cli, ["build", spec_arg, "--no-verify"])
+        second = runner.invoke(cli, ["build", spec_arg, "--adversarial"])
+
+        assert first.exit_code == 0, first.output
+        assert len(generation_calls) == 1, "second build should be a cache hit"
+        assert review_calls, "cached code must still go through the review"
+        assert second.exit_code != 0
+        assert "counterexample" in second.output

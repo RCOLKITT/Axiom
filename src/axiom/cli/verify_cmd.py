@@ -120,6 +120,11 @@ def verify(
     verbose = ctx.obj.get("verbose", False)
 
     if sandboxed:
+        if adversarial or load_settings().verification.adversarial:
+            raise click.UsageError(
+                "Adversarial review cannot run with --sandboxed yet. "
+                "Drop one of them, or turn off 'adversarial' in axiom.toml for this run."
+            )
         click.echo("Running verification in sandbox mode...")
         _verify_sandboxed(path, code, verbose)
         return
