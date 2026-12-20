@@ -110,6 +110,11 @@ def _build_header(spec: Spec, spec_path: Path, settings: Settings) -> str:
 @click.option("--force", "-f", is_flag=True, help="Ignore cache and regenerate")
 @click.option("--dry-run", is_flag=True, help="Show what would be regenerated without doing it")
 @click.option("--local-only", is_flag=True, help="Never send data to LLM APIs; only use cache")
+@click.option(
+    "--adversarial",
+    is_flag=True,
+    help="After each generation, have a model propose inputs that break the code and retry on any that do",
+)
 @click.pass_context
 def build(
     ctx: click.Context,
@@ -120,6 +125,7 @@ def build(
     force: bool,
     dry_run: bool,
     local_only: bool,
+    adversarial: bool,
 ) -> None:
     """Generate Python code from an .axiom spec file or directory.
 
@@ -136,6 +142,7 @@ def build(
       axiom build specs/my_spec.axiom --force   # Ignore cache, regenerate
       axiom build specs/my_spec.axiom --dry-run # Show what would happen
       axiom build specs/my_spec.axiom --local-only  # Only use cache, no API calls
+      axiom build specs/my_spec.axiom --adversarial # Attack each attempt before accepting it
     """
     path = Path(spec_path)
     verbose = ctx.obj.get("verbose", False)
@@ -148,6 +155,9 @@ def build(
 
         # Settings can also enable local_only mode
         effective_local_only = effective_local_only or settings.security.local_only
+
+        if adversarial:
+            settings.verification.adversarial = True
 
         # Initialize cache store
         cache_store = None

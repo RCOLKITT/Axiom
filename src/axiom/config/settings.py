@@ -39,6 +39,9 @@ class VerificationSettings(BaseModel):
     hypothesis_max_examples: int = 100
     timeout_seconds: int = 120
     enable_ledger: bool = True
+    adversarial: bool = False
+    adversarial_model: str | None = None
+    adversarial_candidates: int = 10
 
 
 class CacheSettings(BaseModel):

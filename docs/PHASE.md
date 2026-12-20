@@ -18,10 +18,22 @@
 - Directory builds (`axiom build <dir>`) and sandboxed verification do not record entries yet
 - The chain alone cannot detect a truncated tail or a full rewrite; pin the head hash elsewhere
 
-## Phase 9B Next — Adversarial Reviewer
+## Phase 9B Complete ✓ — Adversarial Reviewer
 
-- After generation, a second model tries to find an input that breaks the code against the spec
-- Counterexamples that reproduce are fed back into the retry loop
+**Implemented:**
+- Adversarial review (`src/axiom/verify/adversarial.py`)
+  - A model reads the spec and the code and proposes inputs it expects to break the code
+  - Every proposed input is executed; only one whose output violates an invariant `check` counts
+  - Inputs that raise are reported but not judged; inputs that do not fit the interface are not run
+- `axiom verify <spec> --adversarial` fails on a confirmed counterexample and records the review in the ledger
+- `axiom build --adversarial` feeds confirmed counterexamples into the generation retry loop
+- `[verification]` settings: `adversarial`, `adversarial_model`, `adversarial_candidates`
+
+**Known limits:**
+- Tested with a mocked model only; not yet run against a live model
+- The reviewer defaults to the generation model, so author and reviewer share a vendor until 9C
+- Function specs with at least one invariant `check` only; other specs are skipped during builds
+- The final verification after `axiom build --adversarial` records a ledger entry without the review
 
 ## Phase 9C Next — Cross-Vendor Verification
 

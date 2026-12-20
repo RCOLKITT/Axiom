@@ -92,6 +92,25 @@ def build_user_prompt(spec: Spec) -> str:
     return _build_function_user_prompt(spec)
 
 
+def build_spec_description(spec: Spec) -> str:
+    """Describe a function spec without asking for an implementation.
+
+    Args:
+        spec: The parsed spec.
+
+    Returns:
+        The spec's intent, interface, examples and invariants as text.
+    """
+    sections = [
+        _build_header(spec),
+        _build_intent_section(spec),
+        _build_function_interface_section(spec),
+        _build_examples_section(spec),
+        _build_invariants_section(spec),
+    ]
+    return "\n\n".join(section for section in sections if section)
+
+
 def _build_function_user_prompt(spec: Spec) -> str:
     """Build user prompt for pure function specs."""
     sections = [

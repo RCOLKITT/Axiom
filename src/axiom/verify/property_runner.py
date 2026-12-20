@@ -61,7 +61,7 @@ def run_invariants(
 
     # Load the function
     try:
-        func = _load_function(code, spec.function_name)
+        func = load_function(code, spec.function_name)
     except Exception as e:
         return [
             InvariantResult(
@@ -110,8 +110,63 @@ def run_invariants(
     return results
 
 
-def _load_function(code: str, function_name: str) -> Callable[..., Any]:
-    """Load a function from code string."""
+_SAFE_BUILTINS: dict[str, Any] = {
+    "all": all,
+    "any": any,
+    "len": len,
+    "abs": abs,
+    "min": min,
+    "max": max,
+    "sum": sum,
+    "sorted": sorted,
+    "list": list,
+    "dict": dict,
+    "set": set,
+    "tuple": tuple,
+    "str": str,
+    "int": int,
+    "float": float,
+    "bool": bool,
+    "isinstance": isinstance,
+    "hasattr": hasattr,
+    "getattr": getattr,
+    "True": True,
+    "False": False,
+    "None": None,
+}
+
+
+def evaluate_check(check_expr: str, inputs: dict[str, Any], output: Any) -> bool:
+    """Evaluate an invariant check expression for one input and output.
+
+    SECURITY: eval() with restricted builtins. Check expressions come from
+    .axiom spec files (developer-written, version-controlled, reviewed).
+
+    Args:
+        check_expr: The check expression from the spec.
+        inputs: Argument values keyed by parameter name.
+        output: What the function returned.
+
+    Returns:
+        Whether the check evaluated to a truthy value.
+    """
+    context = {"input": inputs, "output": output, "__builtins__": _SAFE_BUILTINS}
+    return bool(eval(check_expr, context))
+
+
+def load_function(code: str, function_name: str) -> Callable[..., Any]:
+    """Load a function from a code string.
+
+    Args:
+        code: Python source containing the function.
+        function_name: Name of the function to load.
+
+    Returns:
+        The loaded function.
+
+    Raises:
+        ValueError: If the code cannot be loaded or lacks the function.
+    """
     with tempfile.NamedTemporaryFile(
         mode="w",
         suffix=".py",
@@ -292,39 +347,8 @@ def _run_check_invariant(
             # Invariants only apply to successful executions
             return
 
-        # Evaluate the check expression
-        # SECURITY: eval() with restricted builtins. Check expressions come from
-        # .axiom spec files (developer-written, version-controlled, reviewed).
-        # __builtins__ is restricted to safe functions only.
         try:
-            safe_builtins = {
-                "all": all,
-                "any": any,
-                "len": len,
-                "abs": abs,
-                "min": min,
-                "max": max,
-                "sum": sum,
-                "sorted": sorted,
-                "list": list,
-                "dict": dict,
-                "set": set,
-                "tuple": tuple,
-                "str": str,
-                "int": int,
-                "float": float,
-                "bool": bool,
-                "isinstance": isinstance,
-                "hasattr": hasattr,
-                "getattr": getattr,
-                "True": True,
-                "False": False,
-                "None": None,
-            }
-            context = {"input": inputs, "output": output, "__builtins__": safe_builtins}
-            result = eval(check_expr, context)
-
-            if not result:
+            if not evaluate_check(check_expr, inputs, output):
                 failing_example = inputs.copy()
                 error_msg = (
                     f"Check '{check_expr}' returned False for input {inputs}, output {output}"

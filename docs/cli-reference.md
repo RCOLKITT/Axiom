@@ -393,6 +393,25 @@ axiom provenance clear [OPTIONS]
 |--------|-------------|
 | `--yes` | Skip confirmation |
 
+### Adversarial review
+
+`axiom verify <spec> --adversarial` adds a second pass after the spec's own checks. A model reads the spec and the code and proposes inputs it expects to break the code. Axiom runs every proposed input and counts only those whose output violates an invariant `check`. The model's opinion is never the verdict.
+
+```bash
+axiom verify specs/clamp.axiom --adversarial
+axiom verify specs/clamp.axiom --adversarial --adversarial-model <model>
+axiom build specs/clamp.axiom --adversarial   # retry generation on any confirmed counterexample
+```
+
+- A confirmed counterexample fails verification.
+- An input on which the code raises is listed but not judged, since the spec may intend the exception.
+- An input that does not match the parameter names and declared types is not run.
+- The spec needs at least one invariant with a `check`, and must be a function spec.
+
+Settings under `[verification]` in `axiom.toml`: `adversarial` (default `false`), `adversarial_model` (defaults to the generation model) and `adversarial_candidates` (default `10`).
+
+---
+
 ### `axiom ledger`
 
 Inspect the verification ledger. `axiom verify` and `axiom build <spec>` append one entry per verification to `.axiom/ledger.jsonl`. Each entry holds the spec hash, the code hash, the per-check counts and the hash of the previous entry.

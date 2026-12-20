@@ -181,4 +181,19 @@ def verify_code_string(
         Tuple of (success, list of failure messages).
     """
     result = verify_spec(spec, code, settings)
-    return result.success, result.get_failure_messages()
+    if not (result.success and settings.verification.adversarial):
+        return result.success, result.get_failure_messages()
+
+    from axiom.verify.adversarial import (
+        counterexample_messages,
+        run_adversarial_review,
+        unreviewable_reason,
+    )
+
+    reason = unreviewable_reason(spec)
+    if reason:
+        logger.warning("Skipping adversarial review", spec=spec.spec_name, reason=reason)
+        return True, []
+
+    failures = counterexample_messages(run_adversarial_review(spec, code, settings))
+    return not failures, failures

@@ -94,7 +94,7 @@ def generate_code(
             system_prompt = build_system_prompt(spec.metadata.target)
 
             # Call LLM
-            raw_response = _call_llm(
+            raw_response = call_llm(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 model=model,
@@ -195,7 +195,7 @@ def generate_with_verification(
 
         try:
             # Generate
-            raw_response = _call_llm(
+            raw_response = call_llm(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 model=model,
@@ -251,7 +251,7 @@ def generate_with_verification(
     )
 
 
-def _call_llm(
+def call_llm(
     system_prompt: str,
     user_prompt: str,
     model: str,
