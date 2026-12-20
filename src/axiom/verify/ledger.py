@@ -1,0 +1,253 @@
+"""Hash-chained ledger of verification results.
+
+Every recorded verification appends one JSON line holding the spec hash, the
+code hash, the per-check counts and the hash of the previous line. Editing,
+removing or reordering an earlier line breaks the chain.
+
+The chain cannot detect truncation of its tail or a full rewrite on its own.
+Pinning the head hash somewhere else (a commit, a CI log) closes that gap.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import structlog
+from pydantic import BaseModel, ValidationError
+
+from axiom import __version__ as AXIOM_VERSION
+from axiom._generated import hash_content
+from axiom.errors import AxiomError
+from axiom.spec.models import Spec
+from axiom.verify.models import CheckStatus, VerificationResult
+
+logger = structlog.get_logger()
+
+GENESIS_HASH = "0" * 64
+
+
+class CheckCounts(BaseModel):
+    """Outcome counts for one kind of check.
+
+    Attributes:
+        passed: Checks that ran and passed.
+        failed: Checks that ran and failed.
+        errored: Checks that could not complete.
+        skipped: Checks that were defined but did not run.
+    """
+
+    passed: int = 0
+    failed: int = 0
+    errored: int = 0
+    skipped: int = 0
+
+
+class LedgerEntry(BaseModel):
+    """One recorded verification.
+
+    Attributes:
+        index: Position in the ledger, starting at 0.
+        timestamp: When the verification was recorded (UTC, ISO 8601).
+        spec_name: Name of the spec that was verified.
+        spec_hash: SHA-256 of the parsed spec.
+        code_hash: SHA-256 of the code that was verified.
+        axiom_version: Axiom version that ran the verification.
+        success: Whether the verification passed overall.
+        examples: Outcome counts for examples.
+        invariants: Outcome counts for invariants.
+        performance: Outcome counts for performance checks.
+        prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
+        entry_hash: SHA-256 of every other field in this entry.
+    """
+
+    index: int
+    timestamp: str
+    spec_name: str
+    spec_hash: str
+    code_hash: str
+    axiom_version: str
+    success: bool
+    examples: CheckCounts
+    invariants: CheckCounts
+    performance: CheckCounts
+    prev_hash: str
+    entry_hash: str
+
+
+class ChainStatus(BaseModel):
+    """Result of checking a ledger's hash chain.
+
+    Attributes:
+        valid: Whether every entry links correctly to the one before it.
+        entries: Number of entries that were checked and found intact.
+        head_hash: Hash of the last intact entry, or GENESIS_HASH if none.
+        broken_at: Zero-based line number of the first bad entry, if any.
+        reason: Why the chain is broken, if it is.
+    """
+
+    valid: bool
+    entries: int
+    head_hash: str
+    broken_at: int | None = None
+    reason: str | None = None
+
+
+def _hash_payload(payload: dict[str, Any]) -> str:
+    """Hash an entry's fields, excluding the entry hash itself.
+
+    Args:
+        payload: Entry fields without "entry_hash".
+
+    Returns:
+        SHA-256 hex digest of the canonical JSON form.
+    """
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _count(statuses: list[CheckStatus]) -> CheckCounts:
+    """Tally check statuses.
+
+    Args:
+        statuses: Status of each check of one kind.
+
+    Returns:
+        Counts by outcome.
+    """
+    return CheckCounts(
+        passed=statuses.count(CheckStatus.PASSED),
+        failed=statuses.count(CheckStatus.FAILED),
+        errored=statuses.count(CheckStatus.ERROR),
+        skipped=statuses.count(CheckStatus.SKIPPED),
+    )
+
+
+def _read_lines(path: Path) -> list[str]:
+    """Read the non-empty lines of a ledger file.
+
+    Args:
+        path: Ledger file path.
+
+    Returns:
+        Lines in file order, or an empty list if the file does not exist.
+    """
+    if not path.exists():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def read_entries(path: Path) -> list[LedgerEntry]:
+    """Read all entries from a ledger.
+
+    Args:
+        path: Ledger file path.
+
+    Returns:
+        Entries in the order they were recorded.
+
+    Raises:
+        AxiomError: If a line is not a valid ledger entry.
+    """
+    entries: list[LedgerEntry] = []
+    for number, line in enumerate(_read_lines(path)):
+        try:
+            entries.append(LedgerEntry.model_validate_json(line))
+        except ValidationError as e:
+            raise AxiomError(
+                f"{path}: line {number + 1} is not a valid ledger entry. "
+                "Run 'axiom ledger verify' to find where the ledger was damaged."
+            ) from e
+    return entries
+
+
+def verify_chain(path: Path) -> ChainStatus:
+    """Check that every ledger entry is intact and linked to its predecessor.
+
+    Args:
+        path: Ledger file path.
+
+    Returns:
+        Chain status, naming the first bad line if the chain is broken.
+    """
+    prev_hash = GENESIS_HASH
+    lines = _read_lines(path)
+    for number, line in enumerate(lines):
+        reason: str | None = None
+        try:
+            entry = LedgerEntry.model_validate_json(line)
+        except ValidationError:
+            reason = "entry is not valid JSON or is missing fields"
+        else:
+            if entry.index != number:
+                reason = f"expected index {number}, found {entry.index}"
+            elif entry.prev_hash != prev_hash:
+                reason = "previous-entry hash does not match the entry before it"
+            elif _hash_payload(entry.model_dump(exclude={"entry_hash"})) != entry.entry_hash:
+                reason = "entry contents do not match its recorded hash"
+
+        if reason:
+            return ChainStatus(
+                valid=False, entries=number, head_hash=prev_hash, broken_at=number, reason=reason
+            )
+        prev_hash = entry.entry_hash
+
+    return ChainStatus(valid=True, entries=len(lines), head_hash=prev_hash)
+
+
+def record_verification(
+    path: Path,
+    spec: Spec,
+    code: str,
+    result: VerificationResult,
+) -> LedgerEntry:
+    """Append a verification result to the ledger.
+
+    Args:
+        path: Ledger file path. Created if it does not exist.
+        spec: The spec that was verified.
+        code: The exact code that was verified.
+        result: The verification outcome.
+
+    Returns:
+        The entry that was appended.
+
+    Raises:
+        AxiomError: If the existing ledger's last line is damaged.
+    """
+    lines = _read_lines(path)
+    prev_hash = GENESIS_HASH
+    if lines:
+        try:
+            prev_hash = LedgerEntry.model_validate_json(lines[-1]).entry_hash
+        except ValidationError as e:
+            raise AxiomError(
+                f"{path}: the last ledger entry is damaged, so a new entry cannot be linked "
+                "to it. Run 'axiom ledger verify' to inspect the ledger."
+            ) from e
+
+    spec_json = json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    payload: dict[str, Any] = {
+        "index": len(lines),
+        "timestamp": datetime.now(UTC).isoformat(),
+        "spec_name": result.spec_name,
+        "spec_hash": hash_content(spec_json),
+        "code_hash": hash_content(code),
+        "axiom_version": AXIOM_VERSION,
+        "success": result.success,
+        "examples": _count([r.status for r in result.example_results]).model_dump(),
+        "invariants": _count([r.status for r in result.invariant_results]).model_dump(),
+        "performance": _count([r.status for r in result.performance_results]).model_dump(),
+        "prev_hash": prev_hash,
+    }
+    entry = LedgerEntry(**payload, entry_hash=_hash_payload(payload))
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(entry.model_dump_json() + "\n")
+
+    logger.debug("Recorded verification", spec=entry.spec_name, index=entry.index)
+    return entry

@@ -917,11 +917,14 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         verbose: Whether to show verbose output.
     """
     from axiom.verify.harness import verify_spec
+    from axiom.verify.ledger import record_verification
     from axiom.verify.reporter import print_result
 
     click.echo("")
     click.echo("Running verification...")
     result = verify_spec(spec, code, settings)
+    if settings.verification.enable_ledger:
+        record_verification(settings.get_ledger_path(), spec, code, result)
     print_result(result, verbose=verbose)
 
     if not result.success:

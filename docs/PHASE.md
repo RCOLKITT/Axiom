@@ -1,4 +1,35 @@
-# Current Phase: 8 — Self-Hosting Milestone
+# Current Phase: 9 — Adversarial Verification
+
+## Phase 9 Goal: Verification an outsider can check
+
+**Target:** The thing that checks generated code is independent of the thing that wrote it, and every check leaves a record.
+
+## Phase 9A Complete ✓ — Verification Ledger
+
+**Implemented:**
+- Hash-chained ledger (`src/axiom/verify/ledger.py`), stored at `.axiom/ledger.jsonl`
+  - One entry per verification: spec hash, code hash, per-check counts, link to the previous entry
+  - Passed, failed, errored and skipped checks are counted separately
+- `axiom ledger show` and `axiom ledger verify` (`src/axiom/cli/ledger_cmd.py`)
+- Recorded by `axiom verify` and by the final verification in `axiom build <spec>`
+- `[verification] enable_ledger` setting (default on)
+
+**Known limits:**
+- Directory builds (`axiom build <dir>`) and sandboxed verification do not record entries yet
+- The chain alone cannot detect a truncated tail or a full rewrite; pin the head hash elsewhere
+
+## Phase 9B Next — Adversarial Reviewer
+
+- After generation, a second model tries to find an input that breaks the code against the spec
+- Counterexamples that reproduce are fed back into the retry loop
+
+## Phase 9C Next — Cross-Vendor Verification
+
+- A model from a different provider writes tests from the spec without seeing the code
+
+---
+
+# Previous Phase: 8 — Self-Hosting Milestone
 
 ## Phase 8 Goal: 50%+ Self-Hosting
 
