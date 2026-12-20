@@ -280,7 +280,7 @@ def _generate_batch_harness(
         call_args = ""
 
     if is_async:
-        harness = f'''
+        harness = f"""
 import {{ {func_name} }} from './function';
 
 const testData: any[] = {test_data_json};
@@ -301,9 +301,9 @@ async function runBatch() {{
 }}
 
 runBatch().catch(() => {{}});
-'''
+"""
     else:
-        harness = f'''
+        harness = f"""
 import {{ {func_name} }} from './function';
 
 const testData: any[] = {test_data_json};
@@ -320,7 +320,7 @@ for (const inputs of testData) {{
         }}));
     }}
 }}
-'''
+"""
 
     return harness
 

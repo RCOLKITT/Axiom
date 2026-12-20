@@ -79,9 +79,13 @@ class TestScoreSpec:
         spec = _make_spec(
             examples=[
                 Example(name="positive", input={"x": 5}, expected_output=ExpectedOutput(value=10)),
-                Example(name="negative", input={"x": -5}, expected_output=ExpectedOutput(value=-10)),
+                Example(
+                    name="negative", input={"x": -5}, expected_output=ExpectedOutput(value=-10)
+                ),
                 Example(name="zero", input={"x": 0}, expected_output=ExpectedOutput(value=0)),
-                Example(name="large", input={"x": 1000}, expected_output=ExpectedOutput(value=2000)),
+                Example(
+                    name="large", input={"x": 1000}, expected_output=ExpectedOutput(value=2000)
+                ),
                 Example(
                     name="error_case",
                     input={"x": None},
@@ -97,7 +101,9 @@ class TestScoreSpec:
                     description="Sign is preserved",
                     check="(output >= 0) == (input['x'] >= 0)",
                 ),
-                Invariant(description="Zero gives zero", check="output == 0 if input['x'] == 0 else True"),
+                Invariant(
+                    description="Zero gives zero", check="output == 0 if input['x'] == 0 else True"
+                ),
             ],
         )
         score = score_spec(spec)
@@ -109,11 +115,15 @@ class TestScoreSpec:
     def test_invariants_without_check_score_lower(self) -> None:
         """Invariants without check expressions score lower."""
         spec_with_check = _make_spec(
-            examples=[Example(name="test", input={"x": 1}, expected_output=ExpectedOutput(value=2))],
+            examples=[
+                Example(name="test", input={"x": 1}, expected_output=ExpectedOutput(value=2))
+            ],
             invariants=[Invariant(description="Test", check="output > 0")],
         )
         spec_without_check = _make_spec(
-            examples=[Example(name="test", input={"x": 1}, expected_output=ExpectedOutput(value=2))],
+            examples=[
+                Example(name="test", input={"x": 1}, expected_output=ExpectedOutput(value=2))
+            ],
             invariants=[Invariant(description="Test")],
         )
 
@@ -125,7 +135,9 @@ class TestScoreSpec:
     def test_suggestions_generated(self) -> None:
         """Score includes actionable suggestions."""
         spec = _make_spec(
-            examples=[Example(name="basic", input={"x": 1}, expected_output=ExpectedOutput(value=2))],
+            examples=[
+                Example(name="basic", input={"x": 1}, expected_output=ExpectedOutput(value=2))
+            ],
         )
         score = score_spec(spec)
 

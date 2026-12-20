@@ -142,7 +142,9 @@ def _score_examples(spec: Spec, missing: list[str], suggestions: list[str]) -> f
                     has_negative_case = True
                 elif value == 0:
                     has_zero_case = True
-            elif (isinstance(value, str) and value == "") or (isinstance(value, list) and len(value) == 0):
+            elif (isinstance(value, str) and value == "") or (
+                isinstance(value, list) and len(value) == 0
+            ):
                 has_empty_case = True
 
     if not has_negative_case and _has_numeric_params(spec):
@@ -226,7 +228,9 @@ def _score_edge_cases(spec: Spec, missing: list[str], suggestions: list[str]) ->
     for example in spec.examples:
         name_lower = example.name.lower()
         for pattern_name, keywords in edge_case_patterns:
-            if any(str(kw) in name_lower or str(kw) in str(example.input).lower() for kw in keywords):
+            if any(
+                str(kw) in name_lower or str(kw) in str(example.input).lower() for kw in keywords
+            ):
                 found_patterns.add(pattern_name)
 
         # Check for actual edge values
@@ -269,8 +273,7 @@ def _score_error_handling(spec: Spec, missing: list[str], suggestions: list[str]
         # Check if the function might need error handling
         param_types = spec.get_parameter_types()
         might_need_error_handling = any(
-            t in ["int", "float", "str", "list", "dict"]
-            for t in param_types.values()
+            t in ["int", "float", "str", "list", "dict"] for t in param_types.values()
         )
         if might_need_error_handling:
             suggestions.append("Consider adding examples with expected exceptions for error cases")
@@ -321,9 +324,7 @@ def _score_documentation(spec: Spec, missing: list[str], suggestions: list[str])
                 score += 0.25
             elif described > 0:
                 score += 0.15
-                suggestions.append(
-                    f"Only {described}/{len(params)} parameters have descriptions"
-                )
+                suggestions.append(f"Only {described}/{len(params)} parameters have descriptions")
             else:
                 missing.append("No parameter descriptions")
         else:
@@ -343,10 +344,7 @@ def _has_numeric_params(spec: Spec) -> bool:
     """Check if spec has numeric parameters."""
     if not hasattr(spec.interface, "parameters"):
         return False
-    return any(
-        p.type.lower() in ["int", "float", "number"]
-        for p in spec.interface.parameters
-    )
+    return any(p.type.lower() in ["int", "float", "number"] for p in spec.interface.parameters)
 
 
 def _has_string_or_list_params(spec: Spec) -> bool:
@@ -370,6 +368,7 @@ def format_score(score: CompletenessScore, spec_name: str, use_color: bool = Tru
     Returns:
         Formatted score string.
     """
+
     def _bar(value: float, width: int = 10) -> str:
         filled = int(value * width)
         empty = width - filled

@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 import structlog
 
+from axiom._generated import truncate_string
 from axiom.spec.parser import parse_spec_file
 
 logger = structlog.get_logger()
@@ -36,9 +37,7 @@ def _truncate(text: str, max_length: int = 60) -> str:
     Returns:
         Truncated text.
     """
-    if len(text) <= max_length:
-        return text
-    return text[: max_length - 3] + "..."
+    return truncate_string(text, max_length, "...")
 
 
 @click.command()

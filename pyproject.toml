@@ -128,6 +128,11 @@ module = [
 ]
 ignore_missing_imports = true
 
+# generated/ is LLM output checked against its spec, not hand-maintained source
+[[tool.mypy.overrides]]
+module = ["generated.*"]
+ignore_errors = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import click
 
+from axiom._generated import camel_to_snake
+
 # Spec templates
 TEMPLATES: dict[str, str] = {
     "function": """axiom: "0.1"
@@ -207,12 +209,7 @@ def _to_snake_case(name: str) -> str:
     Returns:
         Snake case version of the name.
     """
-    import re
-
-    # Insert underscore before uppercase letters and convert to lowercase
-    s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
-    s2 = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1)
-    return s2.lower().replace("-", "_").replace(" ", "_")
+    return camel_to_snake(name).replace("-", "_").replace(" ", "_")
 
 
 @click.command()

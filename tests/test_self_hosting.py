@@ -8,8 +8,6 @@ Self-hosting is Axiom's key credibility signal. These tests ensure that:
 
 from __future__ import annotations
 
-import pytest
-
 
 class TestSelfHostingAvailable:
     """Verify that self-hosting is active."""
@@ -160,7 +158,10 @@ class TestSelfHostedFunctionsWork:
         assert values_equal({"a": 1}, {"a": 1, "b": 2}) is False
 
         # Nested structures
-        assert values_equal({"user": {"name": "Alice", "age": 30}}, {"user": {"name": "Alice"}}) is True
+        assert (
+            values_equal({"user": {"name": "Alice", "age": 30}}, {"user": {"name": "Alice"}})
+            is True
+        )
 
     def test_compare_versions_works(self) -> None:
         """compare_versions should compare semantic versions."""
@@ -354,9 +355,7 @@ class TestSelfHostingInCodegen:
                         if alias.name == "format_bytes":
                             imports_found = True
 
-        assert imports_found, (
-            "cache/store.py does not import format_bytes from axiom._generated."
-        )
+        assert imports_found, "cache/store.py does not import format_bytes from axiom._generated."
 
     def test_explain_cmd_imports_truncate_string(self) -> None:
         """cli/explain_cmd.py should import truncate_string from _generated."""
@@ -398,9 +397,7 @@ class TestSelfHostingInCodegen:
                         if alias.name == "camel_to_snake":
                             imports_found = True
 
-        assert imports_found, (
-            "cli/new_cmd.py does not import camel_to_snake from axiom._generated."
-        )
+        assert imports_found, "cli/new_cmd.py does not import camel_to_snake from axiom._generated."
 
     def test_reporter_imports_truncate_string(self) -> None:
         """verify/reporter.py should import truncate_string from _generated."""
@@ -461,9 +458,7 @@ class TestSelfHostingInCodegen:
                         if alias.name == "escape_regex":
                             imports_found = True
 
-        assert imports_found, (
-            "lsp/symbols.py does not import escape_regex from axiom._generated."
-        )
+        assert imports_found, "lsp/symbols.py does not import escape_regex from axiom._generated."
 
     def test_lsp_diagnostics_imports_escape_regex(self) -> None:
         """lsp/diagnostics.py should import escape_regex from _generated."""
@@ -503,9 +498,7 @@ class TestSelfHostingInCodegen:
                         if alias.name == "escape_regex":
                             imports_found = True
 
-        assert imports_found, (
-            "lsp/hover.py does not import escape_regex from axiom._generated."
-        )
+        assert imports_found, "lsp/hover.py does not import escape_regex from axiom._generated."
 
     def test_verify_cmd_imports_pluralize(self) -> None:
         """cli/verify_cmd.py should import pluralize from _generated."""
@@ -524,9 +517,7 @@ class TestSelfHostingInCodegen:
                         if alias.name == "pluralize":
                             imports_found = True
 
-        assert imports_found, (
-            "cli/verify_cmd.py does not import pluralize from axiom._generated."
-        )
+        assert imports_found, "cli/verify_cmd.py does not import pluralize from axiom._generated."
 
     def test_spec_models_imports_validate_python_identifier(self) -> None:
         """spec/models.py should import validate_python_identifier from _generated."""

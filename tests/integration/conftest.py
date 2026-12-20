@@ -37,7 +37,7 @@ def temp_spec_dir(tmp_path):
 @pytest.fixture
 def sample_spec_content():
     """Simple spec content for testing."""
-    return '''axiom: "0.1"
+    return """axiom: "0.1"
 
 metadata:
   name: add_numbers
@@ -75,4 +75,4 @@ examples:
 invariants:
   - description: "Commutative - order doesn't matter"
     check: "output == add_numbers(input['b'], input['a'])"
-'''
+"""

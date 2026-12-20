@@ -12,6 +12,8 @@ import structlog
 import yaml
 from lsprotocol import types as lsp
 
+from axiom._generated import escape_regex
+
 if TYPE_CHECKING:
     pass
 
@@ -87,7 +89,7 @@ def _find_section_line(lines: list[str], section_name: str) -> int | None:
     Returns:
         Line number (0-indexed) or None if not found.
     """
-    pattern = rf"^{re.escape(section_name)}:"
+    pattern = rf"^{escape_regex(section_name)}:"
     for i, line in enumerate(lines):
         if re.match(pattern, line):
             return i
@@ -118,7 +120,9 @@ def _get_section_range(lines: list[str], section_name: str, start_line: int) -> 
 
     return lsp.Range(
         start=lsp.Position(line=start_line, character=0),
-        end=lsp.Position(line=end_line, character=len(lines[end_line]) if end_line < len(lines) else 0),
+        end=lsp.Position(
+            line=end_line, character=len(lines[end_line]) if end_line < len(lines) else 0
+        ),
     )
 
 
@@ -192,7 +196,9 @@ def _get_section_children(
     elif section_name == "examples" and isinstance(section_data, list):
         # Add each example as a child
         for i, example in enumerate(section_data):
-            name = example.get("name", f"example_{i}") if isinstance(example, dict) else f"example_{i}"
+            name = (
+                example.get("name", f"example_{i}") if isinstance(example, dict) else f"example_{i}"
+            )
             line_num = _find_list_item_name(lines, start_line, name)
             if line_num is not None:
                 children.append(
@@ -230,7 +236,9 @@ def _get_section_children(
                         ),
                         selection_range=lsp.Range(
                             start=lsp.Position(line=line_num, character=0),
-                            end=lsp.Position(line=line_num, character=min(30, len(lines[line_num]))),
+                            end=lsp.Position(
+                                line=line_num, character=min(30, len(lines[line_num]))
+                            ),
                         ),
                     )
                 )
@@ -238,7 +246,9 @@ def _get_section_children(
     elif section_name == "dependencies" and isinstance(section_data, list):
         # Add each dependency as a child
         for i, dep in enumerate(section_data):
-            name = dep.get("name", f"dependency_{i}") if isinstance(dep, dict) else f"dependency_{i}"
+            name = (
+                dep.get("name", f"dependency_{i}") if isinstance(dep, dict) else f"dependency_{i}"
+            )
             line_num = _find_list_item_name(lines, start_line, name)
             if line_num is not None:
                 children.append(
@@ -270,7 +280,7 @@ def _find_nested_key(lines: list[str], section_start: int, key: str) -> int | No
     Returns:
         Line number or None if not found.
     """
-    pattern = rf"^\s+{re.escape(key)}:"
+    pattern = rf"^\s+{escape_regex(key)}:"
     for i in range(section_start + 1, len(lines)):
         line = lines[i]
         # Stop if we hit another top-level section
@@ -292,7 +302,7 @@ def _find_list_item_name(lines: list[str], section_start: int, name: str) -> int
     Returns:
         Line number or None if not found.
     """
-    pattern = rf"^\s+-\s*name:\s*['\"]?{re.escape(name)}['\"]?"
+    pattern = rf"^\s+-\s*name:\s*['\"]?{escape_regex(name)}['\"]?"
     for i in range(section_start + 1, len(lines)):
         line = lines[i]
         # Stop if we hit another top-level section
@@ -314,7 +324,7 @@ def _find_list_item_description(lines: list[str], section_start: int, desc: str)
     Returns:
         Line number or None if not found.
     """
-    desc_escaped = re.escape(desc)
+    desc_escaped = escape_regex(desc)
     pattern = rf"^\s+-\s*description:\s*['\"]?{desc_escaped}"
     for i in range(section_start + 1, len(lines)):
         line = lines[i]

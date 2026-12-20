@@ -44,7 +44,7 @@ class TestSimpleSpecs:
 
     def test_string_function_builds(self, temp_spec_dir: Path) -> None:
         """E2E: string manipulation function builds correctly."""
-        spec = '''axiom: "0.1"
+        spec = """axiom: "0.1"
 
 metadata:
   name: greet
@@ -72,7 +72,7 @@ examples:
   - name: empty_name
     input: {name: ""}
     expected_output: "Hello, !"
-'''
+"""
         spec_path = temp_spec_dir / "greet.axiom"
         spec_path.write_text(spec)
 
@@ -88,7 +88,7 @@ examples:
 
     def test_list_function_builds(self, temp_spec_dir: Path) -> None:
         """E2E: list manipulation function builds correctly."""
-        spec = '''axiom: "0.1"
+        spec = """axiom: "0.1"
 
 metadata:
   name: double_list
@@ -123,7 +123,7 @@ examples:
 invariants:
   - description: "Same length as input"
     check: "len(output) == len(input['numbers'])"
-'''
+"""
         spec_path = temp_spec_dir / "double_list.axiom"
         spec_path.write_text(spec)
 
@@ -143,7 +143,7 @@ class TestErrorCases:
 
     def test_exception_handling_spec(self, temp_spec_dir: Path) -> None:
         """E2E: spec with expected exceptions."""
-        spec = '''axiom: "0.1"
+        spec = """axiom: "0.1"
 
 metadata:
   name: safe_divide
@@ -175,7 +175,7 @@ examples:
     input: {a: 10.0, b: 0.0}
     expected_output:
       raises: "ValueError"
-'''
+"""
         spec_path = temp_spec_dir / "safe_divide.axiom"
         spec_path.write_text(spec)
 
@@ -195,7 +195,7 @@ class TestInvariants:
 
     def test_invariant_verification(self, temp_spec_dir: Path) -> None:
         """E2E: spec with invariants runs property tests."""
-        spec = '''axiom: "0.1"
+        spec = """axiom: "0.1"
 
 metadata:
   name: absolute_value
@@ -232,7 +232,7 @@ invariants:
     check: "output >= 0"
   - description: "Result equals input for positive numbers"
     check: "output == input['x'] if input['x'] >= 0 else output == -input['x']"
-'''
+"""
         spec_path = temp_spec_dir / "absolute_value.axiom"
         spec_path.write_text(spec)
 
