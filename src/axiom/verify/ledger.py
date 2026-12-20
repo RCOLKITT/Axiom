@@ -14,7 +14,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from pydantic import BaseModel, ValidationError
@@ -24,6 +24,9 @@ from axiom._generated import hash_content
 from axiom.errors import AxiomError
 from axiom.spec.models import Spec
 from axiom.verify.models import CheckStatus, VerificationResult
+
+if TYPE_CHECKING:
+    from axiom.verify.adversarial import AdversarialResult
 
 logger = structlog.get_logger()
 
@@ -46,6 +49,26 @@ class CheckCounts(BaseModel):
     skipped: int = 0
 
 
+class AdversarialCounts(BaseModel):
+    """Outcome counts for an adversarial review.
+
+    Attributes:
+        model: The model that proposed the inputs.
+        proposed: Inputs the model proposed.
+        confirmed: Inputs that ran and violated an invariant.
+        rejected: Inputs that ran and satisfied every invariant.
+        raised: Inputs on which the code raised an exception (not judged).
+        invalid: Inputs that did not fit the interface and were not run.
+    """
+
+    model: str
+    proposed: int
+    confirmed: int
+    rejected: int
+    raised: int
+    invalid: int
+
+
 class LedgerEntry(BaseModel):
     """One recorded verification.
 
@@ -60,6 +83,8 @@ class LedgerEntry(BaseModel):
         examples: Outcome counts for examples.
         invariants: Outcome counts for invariants.
         performance: Outcome counts for performance checks.
+        adversarial: Adversarial review counts, absent if no review ran.
+        adversarial_error: Why a requested adversarial review did not run, if it did not.
         prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
         entry_hash: SHA-256 of every other field in this entry.
     """
@@ -74,6 +99,8 @@ class LedgerEntry(BaseModel):
     examples: CheckCounts
     invariants: CheckCounts
     performance: CheckCounts
+    adversarial: AdversarialCounts | None = None
+    adversarial_error: str | None = None
     prev_hash: str
     entry_hash: str
 
@@ -107,6 +134,21 @@ def _hash_payload(payload: dict[str, Any]) -> str:
     """
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _entry_digest(entry: LedgerEntry) -> str:
+    """Recompute an entry's hash from its other fields.
+
+    Absent optional fields are left out, so entries written before a field
+    existed keep the hash they were recorded with.
+
+    Args:
+        entry: The entry to hash.
+
+    Returns:
+        SHA-256 hex digest of the entry's contents.
+    """
+    return _hash_payload(entry.model_dump(exclude={"entry_hash"}, exclude_none=True))
 
 
 def _count(statuses: list[CheckStatus]) -> CheckCounts:
@@ -186,7 +228,7 @@ def verify_chain(path: Path) -> ChainStatus:
                 reason = f"expected index {number}, found {entry.index}"
             elif entry.prev_hash != prev_hash:
                 reason = "previous-entry hash does not match the entry before it"
-            elif _hash_payload(entry.model_dump(exclude={"entry_hash"})) != entry.entry_hash:
+            elif _entry_digest(entry) != entry.entry_hash:
                 reason = "entry contents do not match its recorded hash"
 
         if reason:
@@ -203,6 +245,8 @@ def record_verification(
     spec: Spec,
     code: str,
     result: VerificationResult,
+    adversarial: AdversarialResult | None = None,
+    adversarial_error: str | None = None,
 ) -> LedgerEntry:
     """Append a verification result to the ledger.
 
@@ -211,6 +255,8 @@ def record_verification(
         spec: The spec that was verified.
         code: The exact code that was verified.
         result: The verification outcome.
+        adversarial: The adversarial review outcome, if one ran.
+        adversarial_error: Why a requested review did not run. Marks the entry as failed.
 
     Returns:
         The entry that was appended.
@@ -237,17 +283,30 @@ def record_verification(
         "spec_hash": hash_content(spec_json),
         "code_hash": hash_content(code),
         "axiom_version": AXIOM_VERSION,
-        "success": result.success,
+        "success": result.success
+        and not adversarial_error
+        and not (adversarial is not None and bool(adversarial.confirmed)),
         "examples": _count([r.status for r in result.example_results]).model_dump(),
         "invariants": _count([r.status for r in result.invariant_results]).model_dump(),
         "performance": _count([r.status for r in result.performance_results]).model_dump(),
         "prev_hash": prev_hash,
     }
+    if adversarial_error:
+        payload["adversarial_error"] = adversarial_error
+    if adversarial:
+        payload["adversarial"] = AdversarialCounts(
+            model=adversarial.model,
+            proposed=adversarial.proposed,
+            confirmed=len(adversarial.confirmed),
+            rejected=adversarial.rejected,
+            raised=len(adversarial.raised),
+            invalid=adversarial.invalid,
+        ).model_dump()
     entry = LedgerEntry(**payload, entry_hash=_hash_payload(payload))
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
-        f.write(entry.model_dump_json() + "\n")
+        f.write(entry.model_dump_json(exclude_none=True) + "\n")
 
     logger.debug("Recorded verification", spec=entry.spec_name, index=entry.index)
     return entry

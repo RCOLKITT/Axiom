@@ -18,10 +18,25 @@
 - Directory builds (`axiom build <dir>`) and sandboxed verification do not record entries yet
 - The chain alone cannot detect a truncated tail or a full rewrite; pin the head hash elsewhere
 
-## Phase 9B Next — Adversarial Reviewer
+## Phase 9B Complete ✓ — Adversarial Reviewer
 
-- After generation, a second model tries to find an input that breaks the code against the spec
-- Counterexamples that reproduce are fed back into the retry loop
+**Implemented:**
+- Adversarial review (`src/axiom/verify/adversarial.py`)
+  - A model reads the spec and the code and proposes inputs it expects to break the code
+  - Every proposed input is executed; only one whose output violates an invariant `check` counts
+  - Inputs that raise are reported but not judged; inputs that do not fit the declared types, including container elements, are not run
+  - The intent is left out of the prompt when `security.strip_intent` is set
+- `axiom verify <spec> --adversarial` fails on a confirmed counterexample and records the review in the ledger
+- `axiom build --adversarial` feeds confirmed counterexamples into the generation retry loop
+- `[verification]` settings: `adversarial`, `adversarial_model`, `adversarial_candidates`
+
+**Known limits:**
+- Tested with a mocked model only; not yet run against a live model
+- The reviewer defaults to the generation model, so author and reviewer share a vendor until 9C
+- Python function specs with at least one invariant `check` only; other specs are skipped during builds
+- Cannot be combined with `--sandboxed`, `--local-only` or `--no-verify`
+- Proposed inputs run without a timeout, as examples and property tests do
+- A single-spec `axiom build --adversarial` calls the reviewer twice: in the retry loop and on the final code
 
 ## Phase 9C Next — Cross-Vendor Verification
 

@@ -110,6 +110,11 @@ def _build_header(spec: Spec, spec_path: Path, settings: Settings) -> str:
 @click.option("--force", "-f", is_flag=True, help="Ignore cache and regenerate")
 @click.option("--dry-run", is_flag=True, help="Show what would be regenerated without doing it")
 @click.option("--local-only", is_flag=True, help="Never send data to LLM APIs; only use cache")
+@click.option(
+    "--adversarial",
+    is_flag=True,
+    help="After each generation, have a model propose inputs that break the code and retry on any that do",
+)
 @click.pass_context
 def build(
     ctx: click.Context,
@@ -120,6 +125,7 @@ def build(
     force: bool,
     dry_run: bool,
     local_only: bool,
+    adversarial: bool,
 ) -> None:
     """Generate Python code from an .axiom spec file or directory.
 
@@ -136,9 +142,15 @@ def build(
       axiom build specs/my_spec.axiom --force   # Ignore cache, regenerate
       axiom build specs/my_spec.axiom --dry-run # Show what would happen
       axiom build specs/my_spec.axiom --local-only  # Only use cache, no API calls
+      axiom build specs/my_spec.axiom --adversarial # Attack each attempt before accepting it
     """
     path = Path(spec_path)
     verbose = ctx.obj.get("verbose", False)
+
+    if adversarial and not verify:
+        raise click.UsageError(
+            "--adversarial runs as part of verification, so it cannot be combined with --no-verify."
+        )
 
     # CLI flag overrides settings
     effective_local_only = local_only or False
@@ -149,10 +161,30 @@ def build(
         # Settings can also enable local_only mode
         effective_local_only = effective_local_only or settings.security.local_only
 
+        # Everything downstream reads local-only from settings, including verification
+        settings.security.local_only = effective_local_only
+
+        if adversarial:
+            settings.verification.adversarial = True
+        if settings.verification.adversarial:
+            if effective_local_only:
+                raise AxiomError(
+                    "Adversarial review needs the model API, which local-only mode forbids. "
+                    "Drop --adversarial (or 'adversarial' in axiom.toml) or turn off local-only."
+                )
+            if not verify:
+                click.echo("Note: --no-verify also skips the adversarial review set in axiom.toml.")
+            # By default the reviewer is the model that wrote the code
+            if model and not settings.verification.adversarial_model:
+                settings.verification.adversarial_model = model
+
         # Initialize cache store
         cache_store = None
         if settings.cache.enabled and not force:
             cache_store = CacheStore(settings.get_cache_dir())
+        if settings.verification.adversarial and path.is_dir():
+            # Directory builds have no final verification, so cached code would skip the review
+            cache_store = None
 
         # Initialize provenance log if enabled
         provenance_log = None
@@ -780,6 +812,10 @@ def _build_single_spec(
                     output_path.write_text(final_code, encoding="utf-8")
                     click.echo(" ✓")
 
+                    # The check above saw the code before protected blocks went back in
+                    if verify and settings.verification.adversarial:
+                        _verify_code(spec, final_code, settings, verbose)
+
                     duration_ms = int((time.time() - start_time) * 1000)
                     click.echo(f"\n✓ Build complete ({duration_ms}ms) — {output_path}")
                     return
@@ -916,6 +952,11 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         settings: Axiom settings.
         verbose: Whether to show verbose output.
     """
+    from axiom.verify.adversarial import (
+        format_adversarial_result,
+        run_adversarial_review,
+        unreviewable_reason,
+    )
     from axiom.verify.harness import verify_spec
     from axiom.verify.ledger import record_verification
     from axiom.verify.reporter import print_result
@@ -923,9 +964,32 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
     click.echo("")
     click.echo("Running verification...")
     result = verify_spec(spec, code, settings)
-    if settings.verification.enable_ledger:
-        record_verification(settings.get_ledger_path(), spec, code, result)
+
+    # Review the code that is actually written, which covers cache hits too
+    review = None
+    skipped_reason = None
+    ledger_path = settings.get_ledger_path() if settings.verification.enable_ledger else None
+    if result.success and settings.verification.adversarial:
+        skipped_reason = unreviewable_reason(spec)
+        if not skipped_reason:
+            try:
+                review = run_adversarial_review(spec, code, settings)
+            except AxiomError as e:
+                if ledger_path:
+                    record_verification(ledger_path, spec, code, result, adversarial_error=str(e))
+                raise
+
+    if ledger_path:
+        record_verification(ledger_path, spec, code, result, review)
     print_result(result, verbose=verbose)
+    if review:
+        click.echo(format_adversarial_result(review))
+    elif skipped_reason:
+        click.echo(f"Adversarial review skipped: {skipped_reason}.")
 
     if not result.success:
         raise click.ClickException("Verification failed")
+    if review and review.confirmed:
+        raise click.ClickException(
+            f"Adversarial review found {len(review.confirmed)} counterexample(s)"
+        )

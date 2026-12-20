@@ -17,6 +17,11 @@ from axiom.sandbox.docker import DockerSandbox, create_sandbox
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Spec
 from axiom.spec.resolver import CycleError, get_build_order
+from axiom.verify.adversarial import (
+    AdversarialResult,
+    format_adversarial_result,
+    run_adversarial_review,
+)
 from axiom.verify.harness import verify_spec
 from axiom.verify.interactive import (
     analyze_failure,
@@ -59,6 +64,12 @@ logger = structlog.get_logger()
     default=True,
     help="Show interactive failure analysis with suggestions",
 )
+@click.option(
+    "--adversarial",
+    is_flag=True,
+    help="Have a model propose inputs that break the code, then run each one (single spec)",
+)
+@click.option("--adversarial-model", help="Model that proposes the adversarial inputs")
 @click.pass_context
 def verify(
     ctx: click.Context,
@@ -70,6 +81,8 @@ def verify(
     include_escape_hatches: bool,
     sandboxed: bool,
     interactive: bool,
+    adversarial: bool,
+    adversarial_model: str | None,
 ) -> None:
     """Verify generated code against a spec file or directory.
 
@@ -87,6 +100,10 @@ def verify(
     With --interactive (default), shows detailed failure analysis with
     actionable suggestions for fixing issues.
 
+    With --adversarial, a model reads the spec and the code and proposes
+    inputs it expects to break the code. Each input is executed, and only
+    one whose output violates an invariant check fails verification.
+
     \b
     Examples:
       axiom verify specs/validate_email.axiom
@@ -97,11 +114,17 @@ def verify(
       axiom verify specs/my_spec.axiom --include-escape-hatches
       axiom verify specs/my_spec.axiom --sandboxed
       axiom verify specs/my_spec.axiom --no-interactive  # Simple output
+      axiom verify specs/my_spec.axiom --adversarial
     """
     path = Path(spec_path)
     verbose = ctx.obj.get("verbose", False)
 
     if sandboxed:
+        if adversarial or load_settings().verification.adversarial:
+            raise click.UsageError(
+                "Adversarial review cannot run with --sandboxed yet. "
+                "Drop one of them, or turn off 'adversarial' in axiom.toml for this run."
+            )
         click.echo("Running verification in sandbox mode...")
         _verify_sandboxed(path, code, verbose)
         return
@@ -115,8 +138,16 @@ def verify(
         settings.verification.run_invariants = invariants
         if max_examples is not None:
             settings.verification.hypothesis_max_examples = max_examples
+        if adversarial:
+            settings.verification.adversarial = True
+        if adversarial_model:
+            settings.verification.adversarial_model = adversarial_model
 
         if path.is_dir():
+            if settings.verification.adversarial:
+                raise click.ClickException(
+                    "--adversarial verifies one spec at a time. Pass a spec file, not a directory."
+                )
             # Verify all specs in directory
             _verify_directory(ctx, path, settings, verbose, include_escape_hatches, interactive)
         else:
@@ -136,7 +167,14 @@ def verify(
         raise click.ClickException(f"Verification failed: {e}") from None
 
 
-def _record(spec: Spec, code: str, result: VerificationResult, settings: Settings) -> None:
+def _record(
+    spec: Spec,
+    code: str,
+    result: VerificationResult,
+    settings: Settings,
+    adversarial: AdversarialResult | None = None,
+    adversarial_error: str | None = None,
+) -> None:
     """Append a verification result to the ledger when the ledger is enabled.
 
     Args:
@@ -144,9 +182,13 @@ def _record(spec: Spec, code: str, result: VerificationResult, settings: Setting
         code: The code that was verified.
         result: The verification outcome.
         settings: Axiom settings.
+        adversarial: The adversarial review outcome, if one ran.
+        adversarial_error: Why a requested review did not run, if it did not.
     """
     if settings.verification.enable_ledger:
-        record_verification(settings.get_ledger_path(), spec, code, result)
+        record_verification(
+            settings.get_ledger_path(), spec, code, result, adversarial, adversarial_error
+        )
 
 
 def _verify_directory(
@@ -294,11 +336,23 @@ def _verify_single_spec(
     click.echo("")
 
     result = verify_spec(spec, code_content, settings)
-    _record(spec, code_content, result, settings)
+
+    # The adversarial pass only runs against code that already passes the spec's own checks
+    adversarial: AdversarialResult | None = None
+    if settings.verification.adversarial and result.success:
+        try:
+            adversarial = run_adversarial_review(spec, code_content, settings)
+        except AxiomError as e:
+            _record(spec, code_content, result, settings, adversarial_error=str(e))
+            raise
+    _record(spec, code_content, result, settings, adversarial)
 
     # Display results
     output = format_result(result, verbose=verbose)
     click.echo(output)
+    if adversarial:
+        click.echo("")
+        click.echo(format_adversarial_result(adversarial))
 
     # Show interactive failure analysis if verification failed
     if not result.success and interactive:
@@ -333,6 +387,10 @@ def _verify_single_spec(
                     if eh_result.error_message:
                         click.echo(f"        Error: {eh_result.error_message}")
 
+    if adversarial and adversarial.confirmed:
+        raise click.ClickException(
+            f"Adversarial review found {pluralize(len(adversarial.confirmed), 'counterexample')}"
+        )
     if not result.success or escape_failed:
         raise click.ClickException("Verification failed")
 
