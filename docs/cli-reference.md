@@ -410,8 +410,29 @@ axiom build specs/clamp.axiom --adversarial   # retry generation on any confirme
 - `axiom build --adversarial` also reviews code reused from the cache, and records the review in the ledger.
 - It cannot be combined with `--sandboxed`, `--local-only` or `--no-verify`.
 - With `--model`, the reviewer uses the same model unless `adversarial_model` is set.
+- An input that does not finish within `call_timeout_seconds`, or that kills the worker process, fails the review.
 
 Settings under `[verification]` in `axiom.toml`: `adversarial` (default `false`), `adversarial_model` (defaults to the generation model) and `adversarial_candidates` (default `10`).
+
+### Cross-vendor verification
+
+```bash
+axiom verify specs/my_spec.axiom --cross-vendor --cross-vendor-model <provider/model-name>
+axiom build specs/my_spec.axiom --cross-vendor
+```
+
+A model from a different vendor than the one that wrote the code reads the spec, and only the spec, and writes test cases: an input and the output it expects. Each test is run against the code.
+
+- A test the code does not pass, or does not finish within `call_timeout_seconds`, fails verification.
+- A disagreement means the code is wrong, the independent model misread the spec, or the spec leaves the case open. Add the case to the spec's examples to settle it.
+- A test whose expected output breaks an invariant `check`, or disagrees with one of the spec's examples, is thrown out and not run.
+- The model must come from another vendor. An Anthropic model is refused, including one hosted by another provider.
+- Write the model as LiteLLM takes it, `provider/model-name`, and set that provider's API key in its usual environment variable.
+- `axiom build --cross-vendor` tests the final code, including code reused from the cache. Disagreements are not fed back into generation.
+- Python function specs only, one spec at a time. It cannot be combined with `--sandboxed`, `--local-only` or `--no-verify`.
+- It can run together with `--adversarial`; both results go into one ledger entry.
+
+Settings under `[verification]` in `axiom.toml`: `cross_vendor` (default `false`), `cross_vendor_model` (no default) and `cross_vendor_tests` (default `10`).
 
 ---
 
@@ -493,6 +514,7 @@ max_retries = 3
 run_examples = true
 run_invariants = true
 hypothesis_max_examples = 100
+call_timeout_seconds = 10.0  # deadline for each call into generated code
 
 [security]
 enable_secret_scan = true

@@ -4,11 +4,13 @@ A model reads the spec and the implementation and proposes inputs it expects
 to break the code. The model's opinion is never the verdict: every proposed
 input is executed, and only an input whose output violates one of the spec's
 invariant checks counts as a counterexample.
+
+Inputs run in a worker process with a deadline. An input the code never returns
+from is reported separately and fails the review, but is not called a violation.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +20,7 @@ from pydantic import BaseModel, ValidationError
 from axiom.codegen.generator import call_llm
 from axiom.codegen.prompt_builder import build_spec_description
 from axiom.errors import AxiomError
-from axiom.verify.property_runner import evaluate_check, load_function
+from axiom.verify.isolation import IsolatedFunction
 
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
@@ -84,13 +86,14 @@ class Counterexample(BaseModel):
 
 
 class RaisedCandidate(BaseModel):
-    """A proposed input on which the code raised an exception.
+    """A proposed input that produced no output to check.
 
-    These are not judged: the spec may or may not intend the exception.
+    Used both for inputs on which the code raised (not judged: the spec may or
+    may not intend the exception) and for inputs that did not complete.
 
     Attributes:
         input: The input that was run.
-        exception: The exception type and message.
+        exception: The exception type and message, or why the call did not complete.
         reason: The model's stated reason for proposing the input.
     """
 
@@ -109,6 +112,8 @@ class AdversarialResult(BaseModel):
         raised: Inputs on which the code raised an exception (not judged).
         rejected: Inputs that ran and satisfied every invariant.
         invalid: Inputs that were not run because they did not fit the interface.
+        incomplete: Inputs the code did not return from: it ran past the deadline,
+            the worker exited, or the result could not be read back.
     """
 
     model: str
@@ -117,6 +122,7 @@ class AdversarialResult(BaseModel):
     raised: list[RaisedCandidate]
     rejected: int
     invalid: int
+    incomplete: list[RaisedCandidate] = []
 
 
 def unreviewable_reason(spec: Spec) -> str | None:
@@ -231,19 +237,19 @@ def _value_fits(value: Any, annotation: str) -> bool:
     return False
 
 
-def _fits_interface(candidate: Candidate, param_types: dict[str, str]) -> bool:
-    """Check that a candidate supplies every parameter with a value of its declared type.
+def fits_interface(inputs: dict[str, Any], param_types: dict[str, str]) -> bool:
+    """Check that an input supplies every parameter with a value of its declared type.
 
     Args:
-        candidate: The proposed input.
+        inputs: Proposed argument values keyed by parameter name.
         param_types: Declared type of each parameter.
 
     Returns:
-        True if the candidate is a fair input for the function.
+        True if the input is a fair one for the function.
     """
-    if set(candidate.input) != set(param_types):
+    if set(inputs) != set(param_types):
         return False
-    return all(_value_fits(value, param_types[name]) for name, value in candidate.input.items())
+    return all(_value_fits(value, param_types[name]) for name, value in inputs.items())
 
 
 def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> AdversarialResult:
@@ -259,7 +265,7 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
 
     Raises:
         AxiomError: If the spec cannot be reviewed, API calls are disabled,
-            or the model's response cannot be parsed.
+            the model's response cannot be parsed, or the code cannot be loaded.
         APIError: If the model call fails.
     """
     reason = unreviewable_reason(spec)
@@ -290,48 +296,71 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
     )
     candidates = _parse_candidates(response)[:limit]
 
-    func = load_function(code, spec.function_name)
     param_types = spec.get_parameter_types()
     checks = [inv for inv in spec.invariants if inv.check]
+    check_exprs = [inv.check or "" for inv in checks]
 
     confirmed: list[Counterexample] = []
     raised: list[RaisedCandidate] = []
+    incomplete: list[RaisedCandidate] = []
     rejected = 0
     invalid = 0
 
-    for candidate in candidates:
-        if not _fits_interface(candidate, param_types):
-            invalid += 1
-            continue
-        try:
-            # Run on a copy, so the recorded input is the one that was passed in
-            output = func(**copy.deepcopy(candidate.input))
-        except Exception as e:
-            raised.append(
-                RaisedCandidate(
-                    input=candidate.input,
-                    exception=f"{type(e).__name__}: {e}",
-                    reason=candidate.reason,
-                )
-            )
-            continue
+    worker = IsolatedFunction(code, spec.function_name, settings.verification.call_timeout_seconds)
+    try:
+        worker.start()
+    except ValueError as e:
+        raise AxiomError(
+            f"Adversarial review did not run: the code could not be loaded ({e})."
+        ) from e
 
-        violated = next(
-            (inv for inv in checks if not _check_holds(inv.check or "", candidate.input, output)),
-            None,
-        )
-        if violated is None:
-            rejected += 1
-        else:
-            confirmed.append(
-                Counterexample(
-                    input=candidate.input,
-                    output=repr(output),
-                    invariant=violated.description,
-                    check=violated.check or "",
-                    reason=candidate.reason,
+    try:
+        for candidate in candidates:
+            if not fits_interface(candidate.input, param_types):
+                invalid += 1
+                continue
+
+            # The worker gets its own copy of the input, so what is recorded here
+            # is the input as passed in even if the code mutates its arguments.
+            outcome = worker.call(candidate.input, checks=check_exprs)
+            if outcome.kind == "raised":
+                raised.append(
+                    RaisedCandidate(
+                        input=candidate.input,
+                        exception=f"{outcome.exception_type}: {outcome.message}",
+                        reason=candidate.reason,
+                    )
                 )
+                continue
+            if outcome.kind != "checked":
+                incomplete.append(
+                    RaisedCandidate(
+                        input=candidate.input,
+                        exception=outcome.describe_failure(),
+                        reason=candidate.reason,
+                    )
+                )
+                continue
+
+            # A check that errors counts as violated, as in the property runner
+            violated = next(
+                (inv for inv, verdict in zip(checks, outcome.checks) if verdict is not True),
+                None,
             )
+            if violated is None:
+                rejected += 1
+            else:
+                confirmed.append(
+                    Counterexample(
+                        input=candidate.input,
+                        output=outcome.output_repr,
+                        invariant=violated.description,
+                        check=violated.check or "",
+                        reason=candidate.reason,
+                    )
+                )
+    finally:
+        worker.close()
 
     logger.info(
         "Adversarial review complete",
@@ -347,42 +376,48 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
         raised=raised,
         rejected=rejected,
         invalid=invalid,
+        incomplete=incomplete,
     )
 
 
-def _check_holds(check: str, inputs: dict[str, Any], output: Any) -> bool:
-    """Evaluate an invariant check, treating an error in the check as a violation.
-
-    This matches the property runner, where a check that cannot be evaluated fails.
-
-    Args:
-        check: The check expression.
-        inputs: The input that was run.
-        output: What the code returned.
-
-    Returns:
-        True if the check evaluated to a truthy value.
-    """
-    try:
-        return evaluate_check(check, inputs, output)
-    except Exception:
-        return False
-
-
-def counterexample_messages(result: AdversarialResult) -> list[str]:
-    """Describe each confirmed counterexample for a retry prompt or a report.
+def failure_messages(result: AdversarialResult) -> list[str]:
+    """Describe each input that fails the review, for a retry prompt or a report.
 
     Args:
         result: The adversarial review outcome.
 
     Returns:
-        One message per confirmed counterexample.
+        One message per confirmed counterexample and per input that did not complete.
     """
-    return [
+    violations = [
         f"Invariant '{c.invariant}' (check: {c.check}) failed for input {c.input}: "
         f"the code returned {c.output}"
         for c in result.confirmed
     ]
+    hangs = [
+        f"The code did not complete for input {item.input}: {item.exception}"
+        for item in result.incomplete
+    ]
+    return violations + hangs
+
+
+def failure_summary(result: AdversarialResult) -> str | None:
+    """Summarise why a review failed, if it did.
+
+    Args:
+        result: The adversarial review outcome.
+
+    Returns:
+        A one-line summary, or None if the review passed.
+    """
+    parts = []
+    if result.confirmed:
+        count = len(result.confirmed)
+        parts.append(f"found {count} counterexample{'s' if count != 1 else ''}")
+    if result.incomplete:
+        count = len(result.incomplete)
+        parts.append(f"{count} input{'s' if count != 1 else ''} did not complete")
+    return f"Adversarial review {' and '.join(parts)}" if parts else None
 
 
 def format_adversarial_result(result: AdversarialResult) -> str:
@@ -398,8 +433,9 @@ def format_adversarial_result(result: AdversarialResult) -> str:
         f"Adversarial review ({result.model}): {result.proposed} inputs proposed, "
         f"{len(result.confirmed)} broke an invariant, {result.rejected} held, "
         f"{len(result.raised)} raised, {result.invalid} unusable"
+        + (f", {len(result.incomplete)} did not complete" if result.incomplete else "")
     ]
-    for message in counterexample_messages(result):
+    for message in failure_messages(result):
         lines.append(f"  ✗ {message}")
     for item in result.raised:
         lines.append(f"  ? {item.input} raised {item.exception} (not judged)")

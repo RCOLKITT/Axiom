@@ -38,10 +38,14 @@ class VerificationSettings(BaseModel):
     run_performance: bool = False
     hypothesis_max_examples: int = 100
     timeout_seconds: int = 120
+    call_timeout_seconds: float = 10.0
     enable_ledger: bool = True
     adversarial: bool = False
     adversarial_model: str | None = None
     adversarial_candidates: int = 10
+    cross_vendor: bool = False
+    cross_vendor_model: str | None = None
+    cross_vendor_tests: int = 10
 
 
 class CacheSettings(BaseModel):

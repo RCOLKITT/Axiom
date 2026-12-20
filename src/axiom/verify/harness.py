@@ -68,7 +68,9 @@ def verify_spec(
         else:
             logger.debug("Running Python examples")
             generated_dir = settings.get_generated_dir()
-            example_results = run_examples(spec, code, generated_dir)
+            example_results = run_examples(
+                spec, code, generated_dir, timeout=settings.verification.call_timeout_seconds
+            )
     else:
         logger.debug("Examples disabled")
 
@@ -87,6 +89,7 @@ def verify_spec(
                 spec,
                 code,
                 max_examples=settings.verification.hypothesis_max_examples,
+                timeout=settings.verification.call_timeout_seconds,
             )
     else:
         logger.debug("Invariants disabled or not applicable")
@@ -185,7 +188,7 @@ def verify_code_string(
         return result.success, result.get_failure_messages()
 
     from axiom.verify.adversarial import (
-        counterexample_messages,
+        failure_messages,
         run_adversarial_review,
         unreviewable_reason,
     )
@@ -195,5 +198,5 @@ def verify_code_string(
         logger.warning("Skipping adversarial review", spec=spec.spec_name, reason=reason)
         return True, []
 
-    failures = counterexample_messages(run_adversarial_review(spec, code, settings))
+    failures = failure_messages(run_adversarial_review(spec, code, settings))
     return not failures, failures

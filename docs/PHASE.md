@@ -32,15 +32,49 @@
 
 **Known limits:**
 - Tested with a mocked model only; not yet run against a live model
-- The reviewer defaults to the generation model, so author and reviewer share a vendor until 9C
+- The reviewer defaults to the generation model, so author and reviewer share a vendor; use `--cross-vendor` for an independent check
 - Python function specs with at least one invariant `check` only; other specs are skipped during builds
 - Cannot be combined with `--sandboxed`, `--local-only` or `--no-verify`
-- Proposed inputs run without a timeout, as examples and property tests do
 - A single-spec `axiom build --adversarial` calls the reviewer twice: in the retry loop and on the final code
 
-## Phase 9C Next — Cross-Vendor Verification
+## Phase 9B.1 Complete ✓ — Shared Call Timeout
 
-- A model from a different provider writes tests from the spec without seeing the code
+**Implemented:**
+- Worker-process isolation (`src/axiom/verify/isolation.py`, `src/axiom/verify/_worker.py`)
+  - Examples, property tests and adversarial inputs call generated code in a separate worker process
+  - Each call has a deadline, `call_timeout_seconds` under `[verification]` (default 10)
+  - A call that hangs or kills the worker is reported as an error; the worker is replaced and the remaining checks still run
+  - Invariant checks are evaluated in the worker, next to the output
+- An example or invariant that does not complete is an `ERROR` and fails verification
+- An adversarial input that does not complete fails the review and is counted as `incomplete` in the ledger
+
+**Known limits:**
+- Arguments and return values must be picklable to cross the process boundary; a value that is not is reported as an error
+- The deadline is per call, not per verification run
+- The worker is not a security sandbox; use `--sandboxed` for untrusted code
+- Performance and HTTP checks still call generated code in-process, without a deadline
+
+## Phase 9C Complete ✓ — Cross-Vendor Verification
+
+**Implemented:**
+- Cross-vendor verification (`src/axiom/verify/cross_vendor.py`)
+  - A model from a different vendor than the one that wrote the code reads only the spec and writes test cases
+  - Each test is run against the code in the worker process; a test the code does not pass, or does not finish, fails verification
+  - A model from the author's vendor is refused, including one hosted by another provider
+  - A test is thrown out before it runs when its expected output breaks an invariant `check` or disagrees with one of the spec's examples
+  - The independent model is called through LiteLLM, which reads that provider's API key from its usual environment variable
+- `axiom verify <spec> --cross-vendor --cross-vendor-model <provider/model>` and `axiom build <spec> --cross-vendor`
+- `[verification]` settings: `cross_vendor`, `cross_vendor_model`, `cross_vendor_tests`
+- The ledger records the counts, the model and its provider, or why a requested run did not happen
+
+**Known limits:**
+- Tested with a mocked model only; not yet run against a live model from any vendor
+- A disagreement is not proof the code is wrong: the independent model may have misread the spec, or the spec may leave the case open. It fails so a person looks; adding the case to the spec's examples settles it
+- There is no default independent model; `cross_vendor_model` must be set
+- The author is assumed to be an Anthropic model, because generation only goes through the Anthropic SDK
+- `axiom build --cross-vendor` tests the final code only; disagreements are not fed into the generation retry loop
+- Python function specs only, one spec at a time; cannot be combined with `--sandboxed`, `--local-only` or `--no-verify`
+- Expected values are JSON, so outputs that JSON cannot express cannot be tested this way
 
 ---
 

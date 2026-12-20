@@ -19,9 +19,16 @@ from axiom.spec.models import Spec
 from axiom.spec.resolver import CycleError, get_build_order
 from axiom.verify.adversarial import (
     AdversarialResult,
+    failure_summary,
     format_adversarial_result,
     run_adversarial_review,
 )
+from axiom.verify.cross_vendor import (
+    CrossVendorResult,
+    format_cross_vendor_result,
+    run_cross_vendor_verification,
+)
+from axiom.verify.cross_vendor import failure_summary as cross_vendor_failure_summary
 from axiom.verify.harness import verify_spec
 from axiom.verify.interactive import (
     analyze_failure,
@@ -70,6 +77,15 @@ logger = structlog.get_logger()
     help="Have a model propose inputs that break the code, then run each one (single spec)",
 )
 @click.option("--adversarial-model", help="Model that proposes the adversarial inputs")
+@click.option(
+    "--cross-vendor",
+    is_flag=True,
+    help="Have a model from another vendor write tests from the spec alone, then run them (single spec)",
+)
+@click.option(
+    "--cross-vendor-model",
+    help="Model from another vendor that writes the tests, as provider/model-name",
+)
 @click.pass_context
 def verify(
     ctx: click.Context,
@@ -83,6 +99,8 @@ def verify(
     interactive: bool,
     adversarial: bool,
     adversarial_model: str | None,
+    cross_vendor: bool,
+    cross_vendor_model: str | None,
 ) -> None:
     """Verify generated code against a spec file or directory.
 
@@ -104,6 +122,10 @@ def verify(
     inputs it expects to break the code. Each input is executed, and only
     one whose output violates an invariant check fails verification.
 
+    With --cross-vendor, a model from a different vendor than the one that
+    wrote the code reads only the spec and writes test cases. Each is run
+    against the code, and a test the code does not pass fails verification.
+
     \b
     Examples:
       axiom verify specs/validate_email.axiom
@@ -115,6 +137,7 @@ def verify(
       axiom verify specs/my_spec.axiom --sandboxed
       axiom verify specs/my_spec.axiom --no-interactive  # Simple output
       axiom verify specs/my_spec.axiom --adversarial
+      axiom verify specs/my_spec.axiom --cross-vendor --cross-vendor-model openai/<model>
     """
     path = Path(spec_path)
     verbose = ctx.obj.get("verbose", False)
@@ -124,6 +147,11 @@ def verify(
             raise click.UsageError(
                 "Adversarial review cannot run with --sandboxed yet. "
                 "Drop one of them, or turn off 'adversarial' in axiom.toml for this run."
+            )
+        if cross_vendor or load_settings().verification.cross_vendor:
+            raise click.UsageError(
+                "Cross-vendor verification cannot run with --sandboxed yet. "
+                "Drop one of them, or turn off 'cross_vendor' in axiom.toml for this run."
             )
         click.echo("Running verification in sandbox mode...")
         _verify_sandboxed(path, code, verbose)
@@ -142,8 +170,16 @@ def verify(
             settings.verification.adversarial = True
         if adversarial_model:
             settings.verification.adversarial_model = adversarial_model
+        if cross_vendor:
+            settings.verification.cross_vendor = True
+        if cross_vendor_model:
+            settings.verification.cross_vendor_model = cross_vendor_model
 
         if path.is_dir():
+            if settings.verification.cross_vendor:
+                raise click.ClickException(
+                    "--cross-vendor verifies one spec at a time. Pass a spec file, not a directory."
+                )
             if settings.verification.adversarial:
                 raise click.ClickException(
                     "--adversarial verifies one spec at a time. Pass a spec file, not a directory."
@@ -174,6 +210,8 @@ def _record(
     settings: Settings,
     adversarial: AdversarialResult | None = None,
     adversarial_error: str | None = None,
+    cross_vendor: CrossVendorResult | None = None,
+    cross_vendor_error: str | None = None,
 ) -> None:
     """Append a verification result to the ledger when the ledger is enabled.
 
@@ -184,10 +222,19 @@ def _record(
         settings: Axiom settings.
         adversarial: The adversarial review outcome, if one ran.
         adversarial_error: Why a requested review did not run, if it did not.
+        cross_vendor: The cross-vendor verification outcome, if one ran.
+        cross_vendor_error: Why a requested cross-vendor verification did not run.
     """
     if settings.verification.enable_ledger:
         record_verification(
-            settings.get_ledger_path(), spec, code, result, adversarial, adversarial_error
+            settings.get_ledger_path(),
+            spec,
+            code,
+            result,
+            adversarial,
+            adversarial_error,
+            cross_vendor,
+            cross_vendor_error,
         )
 
 
@@ -337,15 +384,35 @@ def _verify_single_spec(
 
     result = verify_spec(spec, code_content, settings)
 
-    # The adversarial pass only runs against code that already passes the spec's own checks
+    # The model-backed passes only run against code that already passes the spec's own
+    # checks. Both are attempted, so one that cannot run does not hide the other's result.
     adversarial: AdversarialResult | None = None
+    cross: CrossVendorResult | None = None
+    did_not_run: list[AxiomError] = []
+    adversarial_error: str | None = None
+    cross_vendor_error: str | None = None
     if settings.verification.adversarial and result.success:
         try:
             adversarial = run_adversarial_review(spec, code_content, settings)
         except AxiomError as e:
-            _record(spec, code_content, result, settings, adversarial_error=str(e))
-            raise
-    _record(spec, code_content, result, settings, adversarial)
+            adversarial_error = str(e)
+            did_not_run.append(e)
+    if settings.verification.cross_vendor and result.success:
+        try:
+            cross = run_cross_vendor_verification(spec, code_content, settings)
+        except AxiomError as e:
+            cross_vendor_error = str(e)
+            did_not_run.append(e)
+    _record(
+        spec,
+        code_content,
+        result,
+        settings,
+        adversarial,
+        adversarial_error,
+        cross,
+        cross_vendor_error,
+    )
 
     # Display results
     output = format_result(result, verbose=verbose)
@@ -353,6 +420,9 @@ def _verify_single_spec(
     if adversarial:
         click.echo("")
         click.echo(format_adversarial_result(adversarial))
+    if cross:
+        click.echo("")
+        click.echo(format_cross_vendor_result(cross))
 
     # Show interactive failure analysis if verification failed
     if not result.success and interactive:
@@ -387,10 +457,12 @@ def _verify_single_spec(
                     if eh_result.error_message:
                         click.echo(f"        Error: {eh_result.error_message}")
 
-    if adversarial and adversarial.confirmed:
-        raise click.ClickException(
-            f"Adversarial review found {pluralize(len(adversarial.confirmed), 'counterexample')}"
-        )
+    if did_not_run:
+        raise did_not_run[0]
+    review_failure = failure_summary(adversarial) if adversarial else None
+    cross_failure = cross_vendor_failure_summary(cross) if cross else None
+    if review_failure or cross_failure:
+        raise click.ClickException("\n".join(m for m in (review_failure, cross_failure) if m))
     if not result.success or escape_failed:
         raise click.ClickException("Verification failed")
 

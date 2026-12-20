@@ -69,7 +69,20 @@ def show(spec_name: str | None, limit: int) -> None:
             adv = entry.adversarial
             click.echo(
                 f"    adversarial: {adv.proposed} proposed, {adv.confirmed} broke an invariant, "
-                f"{adv.rejected} held, {adv.raised} raised, {adv.invalid} unusable ({adv.model})"
+                f"{adv.rejected} held, {adv.raised} raised, {adv.invalid} unusable"
+                + (f", {adv.incomplete} did not complete" if adv.incomplete else "")
+                + f" ({adv.model})"
+            )
+        if entry.cross_vendor_error:
+            click.echo(f"    cross-vendor: requested but did not run ({entry.cross_vendor_error})")
+        if entry.cross_vendor:
+            cv = entry.cross_vendor
+            click.echo(
+                f"    cross-vendor: {cv.proposed} tests, {cv.agreed} agreed, "
+                f"{cv.disputed} disagreed, {cv.unsound} contradicted the spec, "
+                f"{cv.invalid} unusable"
+                + (f", {cv.incomplete} did not complete" if cv.incomplete else "")
+                + f" ({cv.model}, {cv.provider})"
             )
         click.echo(f"    spec {entry.spec_hash[:12]}  code {entry.code_hash[:12]}")
 
