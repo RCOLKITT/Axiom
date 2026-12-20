@@ -8,6 +8,7 @@ invariant checks counts as a counterexample.
 
 from __future__ import annotations
 
+import copy
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -212,6 +213,8 @@ def _value_fits(value: Any, annotation: str) -> bool:
         return value is None
     if base in ("any", "object"):
         return True
+    if base == "union" and args:
+        return any(_value_fits(value, arg) for arg in args)
     if base == "optional" and len(args) == 1:
         return value is None or _value_fits(value, args[0])
     if base in _SCALAR_TYPES:
@@ -301,7 +304,8 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
             invalid += 1
             continue
         try:
-            output = func(**candidate.input)
+            # Run on a copy, so the recorded input is the one that was passed in
+            output = func(**copy.deepcopy(candidate.input))
         except Exception as e:
             raised.append(
                 RaisedCandidate(

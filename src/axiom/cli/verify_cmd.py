@@ -173,6 +173,7 @@ def _record(
     result: VerificationResult,
     settings: Settings,
     adversarial: AdversarialResult | None = None,
+    adversarial_error: str | None = None,
 ) -> None:
     """Append a verification result to the ledger when the ledger is enabled.
 
@@ -182,9 +183,12 @@ def _record(
         result: The verification outcome.
         settings: Axiom settings.
         adversarial: The adversarial review outcome, if one ran.
+        adversarial_error: Why a requested review did not run, if it did not.
     """
     if settings.verification.enable_ledger:
-        record_verification(settings.get_ledger_path(), spec, code, result, adversarial)
+        record_verification(
+            settings.get_ledger_path(), spec, code, result, adversarial, adversarial_error
+        )
 
 
 def _verify_directory(
@@ -338,8 +342,8 @@ def _verify_single_spec(
     if settings.verification.adversarial and result.success:
         try:
             adversarial = run_adversarial_review(spec, code_content, settings)
-        except AxiomError:
-            _record(spec, code_content, result, settings)
+        except AxiomError as e:
+            _record(spec, code_content, result, settings, adversarial_error=str(e))
             raise
     _record(spec, code_content, result, settings, adversarial)
 

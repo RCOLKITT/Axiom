@@ -63,6 +63,8 @@ def show(spec_name: str | None, limit: int) -> None:
         click.echo(f"{status} #{entry.index} {entry.spec_name}  {entry.timestamp}")
         click.echo(f"    examples:   {_format_counts(entry.examples)}")
         click.echo(f"    invariants: {_format_counts(entry.invariants)}")
+        if entry.adversarial_error:
+            click.echo(f"    adversarial: requested but did not run ({entry.adversarial_error})")
         if entry.adversarial:
             adv = entry.adversarial
             click.echo(

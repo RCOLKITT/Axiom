@@ -563,3 +563,91 @@ class TestBuildCommand:
         assert review_calls, "cached code must still go through the review"
         assert second.exit_code != 0
         assert "counterexample" in second.output
+
+
+class TestReviewFollowUps:
+    @pytest.mark.parametrize(
+        ("value", "annotation", "fits"),
+        [
+            (1, "Union[int, str]", True),
+            ("x", "typing.Union[int, str]", True),
+            (1.5, "Union[int, str]", False),
+            ([1, "x"], "list[Union[int, str]]", True),
+            (None, "Union[int, None]", True),
+        ],
+    )
+    def test_union_forms(self, value: Any, annotation: str, fits: bool) -> None:
+        assert adversarial._value_fits(value, annotation) is fits
+
+    def test_counterexample_records_the_input_as_passed_in(
+        self, monkeypatch: pytest.MonkeyPatch, settings: Settings
+    ) -> None:
+        """Code that mutates its argument must not change the recorded reproducer."""
+        list_spec = parse_spec(
+            SPEC_TEXT.replace(
+                'type: int\n      description: "Number to clamp"',
+                'type: list[int]\n      description: "Numbers"',
+            )
+            .replace("value: 50\n    expected_output: 50", "value: [50]\n    expected_output: 50")
+            .replace(
+                "value: 150\n    expected_output: 100", "value: [100]\n    expected_output: 100"
+            )
+        )
+        code = "def clamp_percent(value: list[int]) -> int:\n    return value.pop()\n"
+        _mock_model(monkeypatch, [{"value": [1, 2, 500]}])
+
+        result = run_adversarial_review(list_spec, code, settings)
+
+        assert len(result.confirmed) == 1
+        assert result.confirmed[0].input == {"value": [1, 2, 500]}
+
+    def test_review_that_cannot_run_is_recorded_as_such(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "generated").mkdir()
+        (tmp_path / "specs" / "clamp_percent.axiom").write_text(SPEC_TEXT, encoding="utf-8")
+        (tmp_path / "generated" / "clamp_percent.py").write_text(CORRECT_CODE, encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(adversarial, "call_llm", lambda **_: "no json here")
+        runner = CliRunner()
+
+        result = runner.invoke(cli, ["verify", "specs/clamp_percent.axiom", "--adversarial"])
+        shown = runner.invoke(cli, ["ledger", "show"])
+
+        assert result.exit_code != 0
+        entry = read_entries(tmp_path / ".axiom" / "ledger.jsonl")[0]
+        assert entry.success is False
+        assert entry.adversarial is None
+        assert "could not be parsed" in (entry.adversarial_error or "")
+        assert verify_chain(tmp_path / ".axiom" / "ledger.jsonl").valid is True
+        assert "requested but did not run" in shown.output
+
+    def test_stale_cache_entry_is_reviewed_as_written(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A stale entry is re-checked, then the file that is written is reviewed and recorded."""
+        from axiom.cache.store import CacheStore
+        from axiom.codegen import generator
+
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "specs" / "clamp_percent.axiom").write_text(SPEC_TEXT, encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        settings = Settings()
+        model = settings.get_model_for_target("python:function")
+        CacheStore(settings.get_cache_dir()).put(
+            parse_spec(SPEC_TEXT), model, CORRECT_CODE, "0.0.0-older"
+        )
+        generation_calls: list[dict] = []
+        monkeypatch.setattr(
+            generator, "call_llm", lambda **kwargs: generation_calls.append(kwargs) or ""
+        )
+        review_calls = _mock_model(monkeypatch, [{"value": -5}])
+
+        result = CliRunner().invoke(cli, ["build", "specs/clamp_percent.axiom", "--adversarial"])
+
+        assert result.exit_code == 0, result.output
+        assert generation_calls == [], "the stale entry should be reused, not regenerated"
+        assert "AXIOM GENERATED" in review_calls[-1]["user_prompt"], "last review sees the file"
+        entries = read_entries(tmp_path / ".axiom" / "ledger.jsonl")
+        assert entries[-1].adversarial is not None

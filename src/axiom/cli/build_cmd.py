@@ -812,6 +812,10 @@ def _build_single_spec(
                     output_path.write_text(final_code, encoding="utf-8")
                     click.echo(" ✓")
 
+                    # The check above saw the code before protected blocks went back in
+                    if verify and settings.verification.adversarial:
+                        _verify_code(spec, final_code, settings, verbose)
+
                     duration_ms = int((time.time() - start_time) * 1000)
                     click.echo(f"\n✓ Build complete ({duration_ms}ms) — {output_path}")
                     return
@@ -964,13 +968,19 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
     # Review the code that is actually written, which covers cache hits too
     review = None
     skipped_reason = None
+    ledger_path = settings.get_ledger_path() if settings.verification.enable_ledger else None
     if result.success and settings.verification.adversarial:
         skipped_reason = unreviewable_reason(spec)
         if not skipped_reason:
-            review = run_adversarial_review(spec, code, settings)
+            try:
+                review = run_adversarial_review(spec, code, settings)
+            except AxiomError as e:
+                if ledger_path:
+                    record_verification(ledger_path, spec, code, result, adversarial_error=str(e))
+                raise
 
-    if settings.verification.enable_ledger:
-        record_verification(settings.get_ledger_path(), spec, code, result, review)
+    if ledger_path:
+        record_verification(ledger_path, spec, code, result, review)
     print_result(result, verbose=verbose)
     if review:
         click.echo(format_adversarial_result(review))

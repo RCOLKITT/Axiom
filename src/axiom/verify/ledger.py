@@ -84,6 +84,7 @@ class LedgerEntry(BaseModel):
         invariants: Outcome counts for invariants.
         performance: Outcome counts for performance checks.
         adversarial: Adversarial review counts, absent if no review ran.
+        adversarial_error: Why a requested adversarial review did not run, if it did not.
         prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
         entry_hash: SHA-256 of every other field in this entry.
     """
@@ -99,6 +100,7 @@ class LedgerEntry(BaseModel):
     invariants: CheckCounts
     performance: CheckCounts
     adversarial: AdversarialCounts | None = None
+    adversarial_error: str | None = None
     prev_hash: str
     entry_hash: str
 
@@ -244,6 +246,7 @@ def record_verification(
     code: str,
     result: VerificationResult,
     adversarial: AdversarialResult | None = None,
+    adversarial_error: str | None = None,
 ) -> LedgerEntry:
     """Append a verification result to the ledger.
 
@@ -253,6 +256,7 @@ def record_verification(
         code: The exact code that was verified.
         result: The verification outcome.
         adversarial: The adversarial review outcome, if one ran.
+        adversarial_error: Why a requested review did not run. Marks the entry as failed.
 
     Returns:
         The entry that was appended.
@@ -279,12 +283,16 @@ def record_verification(
         "spec_hash": hash_content(spec_json),
         "code_hash": hash_content(code),
         "axiom_version": AXIOM_VERSION,
-        "success": result.success and not (adversarial is not None and bool(adversarial.confirmed)),
+        "success": result.success
+        and not adversarial_error
+        and not (adversarial is not None and bool(adversarial.confirmed)),
         "examples": _count([r.status for r in result.example_results]).model_dump(),
         "invariants": _count([r.status for r in result.invariant_results]).model_dump(),
         "performance": _count([r.status for r in result.performance_results]).model_dump(),
         "prev_hash": prev_hash,
     }
+    if adversarial_error:
+        payload["adversarial_error"] = adversarial_error
     if adversarial:
         payload["adversarial"] = AdversarialCounts(
             model=adversarial.model,
