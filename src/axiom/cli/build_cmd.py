@@ -953,6 +953,7 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         verbose: Whether to show verbose output.
     """
     from axiom.verify.adversarial import (
+        failure_summary,
         format_adversarial_result,
         run_adversarial_review,
         unreviewable_reason,
@@ -989,7 +990,6 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
 
     if not result.success:
         raise click.ClickException("Verification failed")
-    if review and review.confirmed:
-        raise click.ClickException(
-            f"Adversarial review found {len(review.confirmed)} counterexample(s)"
-        )
+    review_failure = failure_summary(review) if review else None
+    if review_failure:
+        raise click.ClickException(review_failure)

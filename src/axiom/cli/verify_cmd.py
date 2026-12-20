@@ -19,6 +19,7 @@ from axiom.spec.models import Spec
 from axiom.spec.resolver import CycleError, get_build_order
 from axiom.verify.adversarial import (
     AdversarialResult,
+    failure_summary,
     format_adversarial_result,
     run_adversarial_review,
 )
@@ -387,10 +388,9 @@ def _verify_single_spec(
                     if eh_result.error_message:
                         click.echo(f"        Error: {eh_result.error_message}")
 
-    if adversarial and adversarial.confirmed:
-        raise click.ClickException(
-            f"Adversarial review found {pluralize(len(adversarial.confirmed), 'counterexample')}"
-        )
+    review_failure = failure_summary(adversarial) if adversarial else None
+    if review_failure:
+        raise click.ClickException(review_failure)
     if not result.success or escape_failed:
         raise click.ClickException("Verification failed")
 

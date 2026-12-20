@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import importlib.util
-import sys
-import tempfile
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import structlog
 
 from axiom._generated import truncate_string
 from axiom.spec.models import Invariant, Spec
+from axiom.verify.isolation import DEFAULT_CALL_TIMEOUT, IsolatedFunction
 from axiom.verify.models import CheckStatus, InvariantResult
 
 logger = structlog.get_logger()
@@ -32,13 +28,18 @@ def run_invariants(
     spec: Spec,
     code: str,
     max_examples: int = 100,
+    timeout: float = DEFAULT_CALL_TIMEOUT,
 ) -> list[InvariantResult]:
     """Run all invariants from a spec against generated code.
+
+    The code runs in a worker process. If a call never returns, that invariant
+    is reported as an error instead of hanging the run.
 
     Args:
         spec: The parsed spec with invariants.
         code: The generated Python code.
         max_examples: Maximum number of Hypothesis examples per invariant.
+        timeout: Seconds allowed for loading the code and for each call.
 
     Returns:
         List of InvariantResult for each invariant.
@@ -60,8 +61,9 @@ def run_invariants(
         ]
 
     # Load the function
+    worker = IsolatedFunction(code, spec.function_name, timeout)
     try:
-        func = load_function(code, spec.function_name)
+        worker.start()
     except Exception as e:
         return [
             InvariantResult(
@@ -77,6 +79,7 @@ def run_invariants(
     try:
         strategies = _build_strategies(spec)
     except Exception as e:
+        worker.close()
         logger.warning("Failed to build strategies", error=str(e))
         return [
             InvariantResult(
@@ -90,111 +93,29 @@ def run_invariants(
 
     # Run each invariant
     results = []
-    for invariant in spec.invariants:
-        if invariant.check:
-            result = _run_check_invariant(func, invariant, strategies, max_examples)
-        else:
-            # Natural language invariant without check - skip for now
-            result = InvariantResult(
-                description=invariant.description,
-                status=CheckStatus.SKIPPED,
-                error_message="No check expression provided (NL-only invariants not yet supported)",
+    try:
+        for invariant in spec.invariants:
+            if invariant.check:
+                result = _run_check_invariant(worker, invariant, strategies, max_examples)
+            else:
+                # Natural language invariant without check - skip for now
+                result = InvariantResult(
+                    description=invariant.description,
+                    status=CheckStatus.SKIPPED,
+                    error_message=(
+                        "No check expression provided (NL-only invariants not yet supported)"
+                    ),
+                )
+            results.append(result)
+            logger.debug(
+                "Invariant result",
+                description=truncate_string(invariant.description, 50, "..."),
+                status=result.status.value,
             )
-        results.append(result)
-        logger.debug(
-            "Invariant result",
-            description=truncate_string(invariant.description, 50, "..."),
-            status=result.status.value,
-        )
+    finally:
+        worker.close()
 
     return results
-
-
-_SAFE_BUILTINS: dict[str, Any] = {
-    "all": all,
-    "any": any,
-    "len": len,
-    "abs": abs,
-    "min": min,
-    "max": max,
-    "sum": sum,
-    "sorted": sorted,
-    "list": list,
-    "dict": dict,
-    "set": set,
-    "tuple": tuple,
-    "str": str,
-    "int": int,
-    "float": float,
-    "bool": bool,
-    "isinstance": isinstance,
-    "hasattr": hasattr,
-    "getattr": getattr,
-    "True": True,
-    "False": False,
-    "None": None,
-}
-
-
-def evaluate_check(check_expr: str, inputs: dict[str, Any], output: Any) -> bool:
-    """Evaluate an invariant check expression for one input and output.
-
-    SECURITY: eval() with restricted builtins. Check expressions come from
-    .axiom spec files (developer-written, version-controlled, reviewed).
-
-    Args:
-        check_expr: The check expression from the spec.
-        inputs: Argument values keyed by parameter name.
-        output: What the function returned.
-
-    Returns:
-        Whether the check evaluated to a truthy value.
-    """
-    context = {"input": inputs, "output": output, "__builtins__": _SAFE_BUILTINS}
-    return bool(eval(check_expr, context))
-
-
-def load_function(code: str, function_name: str) -> Callable[..., Any]:
-    """Load a function from a code string.
-
-    Args:
-        code: Python source containing the function.
-        function_name: Name of the function to load.
-
-    Returns:
-        The loaded function.
-
-    Raises:
-        ValueError: If the code cannot be loaded or lacks the function.
-    """
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        suffix=".py",
-        delete=False,
-        encoding="utf-8",
-    ) as f:
-        f.write(code)
-        temp_path = Path(f.name)
-
-    try:
-        module_name = f"_axiom_invariant_{temp_path.stem}"
-        spec = importlib.util.spec_from_file_location(module_name, temp_path)
-        if spec is None or spec.loader is None:
-            raise ValueError(f"Could not load module from {temp_path}")
-
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = module
-        spec.loader.exec_module(module)
-
-        if not hasattr(module, function_name):
-            raise ValueError(f"Function '{function_name}' not found")
-
-        func: Callable[..., Any] = getattr(module, function_name)
-        return func
-    finally:
-        temp_path.unlink(missing_ok=True)
-        if module_name in sys.modules:
-            del sys.modules[module_name]
 
 
 def _build_strategies(spec: Spec) -> dict[str, Any]:
@@ -294,7 +215,7 @@ def _int_strategy(constraints: str | None) -> Any:
 
 
 def _run_check_invariant(
-    func: Callable[..., Any],
+    worker: IsolatedFunction,
     invariant: Invariant,
     strategies: dict[str, Any],
     max_examples: int,
@@ -302,7 +223,7 @@ def _run_check_invariant(
     """Run an invariant with a check expression.
 
     Args:
-        func: The function to test.
+        worker: The loaded function.
         invariant: The invariant to check.
         strategies: Parameter strategies.
         max_examples: Maximum test iterations.
@@ -333,36 +254,50 @@ def _run_check_invariant(
 
     failing_example: dict[str, Any] | None = None
     error_msg: str | None = None
+    run_failure: str | None = None
     iterations = 0
 
     @given(inputs=input_strategy())
     @settings(max_examples=max_examples, verbosity=Verbosity.quiet, deadline=None)
     def check_invariant(inputs: dict[str, Any]) -> None:
-        nonlocal iterations, failing_example, error_msg
+        nonlocal iterations, failing_example, error_msg, run_failure
+        if run_failure:
+            # Once a call has hung or the worker has died, stop calling: Hypothesis
+            # would otherwise retry and shrink, waiting out the deadline each time.
+            return
         iterations += 1
 
-        try:
-            output = func(**inputs)
-        except Exception:
+        outcome = worker.call(inputs, checks=[check_expr])
+        if outcome.kind == "raised":
             # Invariants only apply to successful executions
             return
+        if outcome.kind != "checked":
+            run_failure = f"{outcome.describe_failure()} for input {inputs}"
+            return
 
-        try:
-            if not evaluate_check(check_expr, inputs, output):
-                failing_example = inputs.copy()
-                error_msg = (
-                    f"Check '{check_expr}' returned False for input {inputs}, output {output}"
-                )
-                raise AssertionError(error_msg)
-        except AssertionError:
-            raise
-        except Exception as e:
-            failing_example = inputs.copy()
-            error_msg = f"Check expression error: {e}"
-            raise AssertionError(error_msg) from e
+        verdict = outcome.checks[0]
+        if verdict is True:
+            return
+        failing_example = inputs.copy()
+        if verdict is False:
+            error_msg = (
+                f"Check '{check_expr}' returned False for input {inputs}, "
+                f"output {outcome.output_repr}"
+            )
+        else:
+            error_msg = f"Check expression error: {verdict}"
+        raise AssertionError(error_msg)
 
     try:
         check_invariant()
+        if run_failure:
+            return InvariantResult(
+                description=invariant.description,
+                status=CheckStatus.ERROR,
+                check=check_expr,
+                error_message=f"Could not get a result: {run_failure}",
+                iterations=iterations,
+            )
         return InvariantResult(
             description=invariant.description,
             status=CheckStatus.PASSED,

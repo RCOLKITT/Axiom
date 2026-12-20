@@ -69,7 +69,9 @@ def show(spec_name: str | None, limit: int) -> None:
             adv = entry.adversarial
             click.echo(
                 f"    adversarial: {adv.proposed} proposed, {adv.confirmed} broke an invariant, "
-                f"{adv.rejected} held, {adv.raised} raised, {adv.invalid} unusable ({adv.model})"
+                f"{adv.rejected} held, {adv.raised} raised, {adv.invalid} unusable"
+                + (f", {adv.incomplete} did not complete" if adv.incomplete else "")
+                + f" ({adv.model})"
             )
         click.echo(f"    spec {entry.spec_hash[:12]}  code {entry.code_hash[:12]}")
 

@@ -35,8 +35,24 @@
 - The reviewer defaults to the generation model, so author and reviewer share a vendor until 9C
 - Python function specs with at least one invariant `check` only; other specs are skipped during builds
 - Cannot be combined with `--sandboxed`, `--local-only` or `--no-verify`
-- Proposed inputs run without a timeout, as examples and property tests do
 - A single-spec `axiom build --adversarial` calls the reviewer twice: in the retry loop and on the final code
+
+## Phase 9B.1 Complete ✓ — Shared Call Timeout
+
+**Implemented:**
+- Worker-process isolation (`src/axiom/verify/isolation.py`, `src/axiom/verify/_worker.py`)
+  - Examples, property tests and adversarial inputs call generated code in a separate worker process
+  - Each call has a deadline, `call_timeout_seconds` under `[verification]` (default 10)
+  - A call that hangs or kills the worker is reported as an error; the worker is replaced and the remaining checks still run
+  - Invariant checks are evaluated in the worker, next to the output
+- An example or invariant that does not complete is an `ERROR` and fails verification
+- An adversarial input that does not complete fails the review and is counted as `incomplete` in the ledger
+
+**Known limits:**
+- Arguments and return values must be picklable to cross the process boundary; a value that is not is reported as an error
+- The deadline is per call, not per verification run
+- The worker is not a security sandbox; use `--sandboxed` for untrusted code
+- Performance and HTTP checks still call generated code in-process, without a deadline
 
 ## Phase 9C Next — Cross-Vendor Verification
 

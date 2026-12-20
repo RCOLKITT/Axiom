@@ -59,6 +59,7 @@ class AdversarialCounts(BaseModel):
         rejected: Inputs that ran and satisfied every invariant.
         raised: Inputs on which the code raised an exception (not judged).
         invalid: Inputs that did not fit the interface and were not run.
+        incomplete: Inputs the code did not return from. Absent when there were none.
     """
 
     model: str
@@ -67,6 +68,7 @@ class AdversarialCounts(BaseModel):
     rejected: int
     raised: int
     invalid: int
+    incomplete: int | None = None
 
 
 class LedgerEntry(BaseModel):
@@ -285,7 +287,7 @@ def record_verification(
         "axiom_version": AXIOM_VERSION,
         "success": result.success
         and not adversarial_error
-        and not (adversarial is not None and bool(adversarial.confirmed)),
+        and not (adversarial is not None and bool(adversarial.confirmed or adversarial.incomplete)),
         "examples": _count([r.status for r in result.example_results]).model_dump(),
         "invariants": _count([r.status for r in result.invariant_results]).model_dump(),
         "performance": _count([r.status for r in result.performance_results]).model_dump(),
@@ -301,7 +303,8 @@ def record_verification(
             rejected=adversarial.rejected,
             raised=len(adversarial.raised),
             invalid=adversarial.invalid,
-        ).model_dump()
+            incomplete=len(adversarial.incomplete) or None,
+        ).model_dump(exclude_none=True)
     entry = LedgerEntry(**payload, entry_hash=_hash_payload(payload))
 
     path.parent.mkdir(parents=True, exist_ok=True)

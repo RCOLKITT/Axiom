@@ -410,6 +410,7 @@ axiom build specs/clamp.axiom --adversarial   # retry generation on any confirme
 - `axiom build --adversarial` also reviews code reused from the cache, and records the review in the ledger.
 - It cannot be combined with `--sandboxed`, `--local-only` or `--no-verify`.
 - With `--model`, the reviewer uses the same model unless `adversarial_model` is set.
+- An input that does not finish within `call_timeout_seconds`, or that kills the worker process, fails the review.
 
 Settings under `[verification]` in `axiom.toml`: `adversarial` (default `false`), `adversarial_model` (defaults to the generation model) and `adversarial_candidates` (default `10`).
 
@@ -493,6 +494,7 @@ max_retries = 3
 run_examples = true
 run_invariants = true
 hypothesis_max_examples = 100
+call_timeout_seconds = 10.0  # deadline for each call into generated code
 
 [security]
 enable_secret_scan = true
