@@ -27,6 +27,7 @@ from axiom.verify.models import CheckStatus, VerificationResult
 
 if TYPE_CHECKING:
     from axiom.verify.adversarial import AdversarialResult
+    from axiom.verify.cross_vendor import CrossVendorResult
 
 logger = structlog.get_logger()
 
@@ -71,6 +72,30 @@ class AdversarialCounts(BaseModel):
     incomplete: int | None = None
 
 
+class CrossVendorCounts(BaseModel):
+    """Outcome counts for a cross-vendor verification.
+
+    Attributes:
+        model: The independent model that wrote the tests.
+        provider: That model's provider.
+        proposed: Tests the model wrote.
+        agreed: Tests the code passed.
+        disputed: Tests the code failed.
+        unsound: Tests thrown out because the spec contradicts their expectation.
+        invalid: Tests thrown out because they did not fit the interface.
+        incomplete: Tests the code did not return from. Absent when there were none.
+    """
+
+    model: str
+    provider: str
+    proposed: int
+    agreed: int
+    disputed: int
+    unsound: int
+    invalid: int
+    incomplete: int | None = None
+
+
 class LedgerEntry(BaseModel):
     """One recorded verification.
 
@@ -87,6 +112,8 @@ class LedgerEntry(BaseModel):
         performance: Outcome counts for performance checks.
         adversarial: Adversarial review counts, absent if no review ran.
         adversarial_error: Why a requested adversarial review did not run, if it did not.
+        cross_vendor: Cross-vendor verification counts, absent if none ran.
+        cross_vendor_error: Why a requested cross-vendor verification did not run, if it did not.
         prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
         entry_hash: SHA-256 of every other field in this entry.
     """
@@ -103,6 +130,8 @@ class LedgerEntry(BaseModel):
     performance: CheckCounts
     adversarial: AdversarialCounts | None = None
     adversarial_error: str | None = None
+    cross_vendor: CrossVendorCounts | None = None
+    cross_vendor_error: str | None = None
     prev_hash: str
     entry_hash: str
 
@@ -249,6 +278,8 @@ def record_verification(
     result: VerificationResult,
     adversarial: AdversarialResult | None = None,
     adversarial_error: str | None = None,
+    cross_vendor: CrossVendorResult | None = None,
+    cross_vendor_error: str | None = None,
 ) -> LedgerEntry:
     """Append a verification result to the ledger.
 
@@ -259,6 +290,9 @@ def record_verification(
         result: The verification outcome.
         adversarial: The adversarial review outcome, if one ran.
         adversarial_error: Why a requested review did not run. Marks the entry as failed.
+        cross_vendor: The cross-vendor verification outcome, if one ran.
+        cross_vendor_error: Why a requested cross-vendor verification did not run.
+            Marks the entry as failed.
 
     Returns:
         The entry that was appended.
@@ -287,7 +321,11 @@ def record_verification(
         "axiom_version": AXIOM_VERSION,
         "success": result.success
         and not adversarial_error
-        and not (adversarial is not None and bool(adversarial.confirmed or adversarial.incomplete)),
+        and not cross_vendor_error
+        and not (adversarial is not None and bool(adversarial.confirmed or adversarial.incomplete))
+        and not (
+            cross_vendor is not None and bool(cross_vendor.disputed or cross_vendor.incomplete)
+        ),
         "examples": _count([r.status for r in result.example_results]).model_dump(),
         "invariants": _count([r.status for r in result.invariant_results]).model_dump(),
         "performance": _count([r.status for r in result.performance_results]).model_dump(),
@@ -304,6 +342,19 @@ def record_verification(
             raised=len(adversarial.raised),
             invalid=adversarial.invalid,
             incomplete=len(adversarial.incomplete) or None,
+        ).model_dump(exclude_none=True)
+    if cross_vendor_error:
+        payload["cross_vendor_error"] = cross_vendor_error
+    if cross_vendor:
+        payload["cross_vendor"] = CrossVendorCounts(
+            model=cross_vendor.model,
+            provider=cross_vendor.provider,
+            proposed=cross_vendor.proposed,
+            agreed=cross_vendor.agreed,
+            disputed=len(cross_vendor.disputed),
+            unsound=cross_vendor.unsound,
+            invalid=cross_vendor.invalid,
+            incomplete=len(cross_vendor.incomplete) or None,
         ).model_dump(exclude_none=True)
     entry = LedgerEntry(**payload, entry_hash=_hash_payload(payload))
 

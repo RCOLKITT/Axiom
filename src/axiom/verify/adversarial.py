@@ -237,19 +237,19 @@ def _value_fits(value: Any, annotation: str) -> bool:
     return False
 
 
-def _fits_interface(candidate: Candidate, param_types: dict[str, str]) -> bool:
-    """Check that a candidate supplies every parameter with a value of its declared type.
+def fits_interface(inputs: dict[str, Any], param_types: dict[str, str]) -> bool:
+    """Check that an input supplies every parameter with a value of its declared type.
 
     Args:
-        candidate: The proposed input.
+        inputs: Proposed argument values keyed by parameter name.
         param_types: Declared type of each parameter.
 
     Returns:
-        True if the candidate is a fair input for the function.
+        True if the input is a fair one for the function.
     """
-    if set(candidate.input) != set(param_types):
+    if set(inputs) != set(param_types):
         return False
-    return all(_value_fits(value, param_types[name]) for name, value in candidate.input.items())
+    return all(_value_fits(value, param_types[name]) for name, value in inputs.items())
 
 
 def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> AdversarialResult:
@@ -316,7 +316,7 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
 
     try:
         for candidate in candidates:
-            if not _fits_interface(candidate, param_types):
+            if not fits_interface(candidate.input, param_types):
                 invalid += 1
                 continue
 

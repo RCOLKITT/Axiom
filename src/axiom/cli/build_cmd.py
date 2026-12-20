@@ -115,6 +115,15 @@ def _build_header(spec: Spec, spec_path: Path, settings: Settings) -> str:
     is_flag=True,
     help="After each generation, have a model propose inputs that break the code and retry on any that do",
 )
+@click.option(
+    "--cross-vendor",
+    is_flag=True,
+    help="Have a model from another vendor write tests from the spec alone and run them on the final code (single spec)",
+)
+@click.option(
+    "--cross-vendor-model",
+    help="Model from another vendor that writes the tests, as provider/model-name",
+)
 @click.pass_context
 def build(
     ctx: click.Context,
@@ -126,6 +135,8 @@ def build(
     dry_run: bool,
     local_only: bool,
     adversarial: bool,
+    cross_vendor: bool,
+    cross_vendor_model: str | None,
 ) -> None:
     """Generate Python code from an .axiom spec file or directory.
 
@@ -150,6 +161,11 @@ def build(
     if adversarial and not verify:
         raise click.UsageError(
             "--adversarial runs as part of verification, so it cannot be combined with --no-verify."
+        )
+
+    if cross_vendor and not verify:
+        raise click.UsageError(
+            "--cross-vendor runs as part of verification, so it cannot be combined with --no-verify."
         )
 
     # CLI flag overrides settings
@@ -177,6 +193,26 @@ def build(
             # By default the reviewer is the model that wrote the code
             if model and not settings.verification.adversarial_model:
                 settings.verification.adversarial_model = model
+
+        if cross_vendor:
+            settings.verification.cross_vendor = True
+        if cross_vendor_model:
+            settings.verification.cross_vendor_model = cross_vendor_model
+        if settings.verification.cross_vendor:
+            if effective_local_only:
+                raise AxiomError(
+                    "Cross-vendor verification needs a model API, which local-only mode forbids. "
+                    "Drop --cross-vendor (or 'cross_vendor' in axiom.toml) or turn off local-only."
+                )
+            if path.is_dir():
+                raise AxiomError(
+                    "Cross-vendor verification builds one spec at a time. Pass a spec file, "
+                    "or turn off 'cross_vendor' in axiom.toml for a directory build."
+                )
+            if not verify:
+                click.echo(
+                    "Note: --no-verify also skips the cross-vendor verification set in axiom.toml."
+                )
 
         # Initialize cache store
         cache_store = None
@@ -813,7 +849,9 @@ def _build_single_spec(
                     click.echo(" ✓")
 
                     # The check above saw the code before protected blocks went back in
-                    if verify and settings.verification.adversarial:
+                    if verify and (
+                        settings.verification.adversarial or settings.verification.cross_vendor
+                    ):
                         _verify_code(spec, final_code, settings, verbose)
 
                     duration_ms = int((time.time() - start_time) * 1000)
@@ -958,6 +996,12 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         run_adversarial_review,
         unreviewable_reason,
     )
+    from axiom.verify.cross_vendor import failure_summary as cross_vendor_failure_summary
+    from axiom.verify.cross_vendor import (
+        format_cross_vendor_result,
+        run_cross_vendor_verification,
+        untestable_reason,
+    )
     from axiom.verify.harness import verify_spec
     from axiom.verify.ledger import record_verification
     from axiom.verify.reporter import print_result
@@ -966,30 +1010,51 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
     click.echo("Running verification...")
     result = verify_spec(spec, code, settings)
 
-    # Review the code that is actually written, which covers cache hits too
+    # Review the code that is actually written, which covers cache hits too. Both
+    # model-backed passes are attempted, so one that cannot run does not hide the other.
     review = None
+    cross = None
     skipped_reason = None
-    ledger_path = settings.get_ledger_path() if settings.verification.enable_ledger else None
+    cross_skipped_reason = None
+    review_error: str | None = None
+    cross_error: str | None = None
+    did_not_run: list[AxiomError] = []
     if result.success and settings.verification.adversarial:
         skipped_reason = unreviewable_reason(spec)
         if not skipped_reason:
             try:
                 review = run_adversarial_review(spec, code, settings)
             except AxiomError as e:
-                if ledger_path:
-                    record_verification(ledger_path, spec, code, result, adversarial_error=str(e))
-                raise
+                review_error = str(e)
+                did_not_run.append(e)
+    if result.success and settings.verification.cross_vendor:
+        cross_skipped_reason = untestable_reason(spec)
+        if not cross_skipped_reason:
+            try:
+                cross = run_cross_vendor_verification(spec, code, settings)
+            except AxiomError as e:
+                cross_error = str(e)
+                did_not_run.append(e)
 
-    if ledger_path:
-        record_verification(ledger_path, spec, code, result, review)
+    if settings.verification.enable_ledger:
+        record_verification(
+            settings.get_ledger_path(), spec, code, result, review, review_error, cross, cross_error
+        )
     print_result(result, verbose=verbose)
     if review:
         click.echo(format_adversarial_result(review))
     elif skipped_reason:
         click.echo(f"Adversarial review skipped: {skipped_reason}.")
+    if cross:
+        click.echo(format_cross_vendor_result(cross))
+    elif cross_skipped_reason:
+        click.echo(f"Cross-vendor verification skipped: {cross_skipped_reason}.")
 
     if not result.success:
         raise click.ClickException("Verification failed")
+    if did_not_run:
+        raise did_not_run[0]
     review_failure = failure_summary(review) if review else None
-    if review_failure:
-        raise click.ClickException(review_failure)
+    cross_failure = cross_vendor_failure_summary(cross) if cross else None
+    if review_failure or cross_failure:
+        raise click.ClickException("\n".join(m for m in (review_failure, cross_failure) if m))

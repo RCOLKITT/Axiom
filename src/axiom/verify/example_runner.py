@@ -56,7 +56,7 @@ def run_examples(
     results = []
     try:
         for example in spec.examples:
-            result = _run_single_example(worker, example)
+            result = run_example(worker, example)
             results.append(result)
             logger.debug("Example result", name=example.name, status=result.status.value)
     finally:
@@ -65,8 +65,8 @@ def run_examples(
     return results
 
 
-def _run_single_example(worker: IsolatedFunction, example: Example) -> ExampleResult:
-    """Run a single example.
+def run_example(worker: IsolatedFunction, example: Example) -> ExampleResult:
+    """Run a single example against a loaded function.
 
     Args:
         worker: The loaded function.
