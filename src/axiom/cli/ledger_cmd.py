@@ -1,0 +1,87 @@
+"""The 'axiom ledger' command group."""
+
+from __future__ import annotations
+
+import click
+
+from axiom._generated import pluralize
+from axiom.config import load_settings
+from axiom.errors import AxiomError
+from axiom.verify.ledger import CheckCounts, read_entries, verify_chain
+
+
+def _format_counts(counts: CheckCounts) -> str:
+    """Format check counts, naming every check that did not pass.
+
+    Args:
+        counts: Outcome counts for one kind of check.
+
+    Returns:
+        Text such as "5 passed, 1 skipped".
+    """
+    parts = [f"{counts.passed} passed"]
+    for label, value in (
+        ("failed", counts.failed),
+        ("errored", counts.errored),
+        ("skipped", counts.skipped),
+    ):
+        if value:
+            parts.append(f"{value} {label}")
+    return ", ".join(parts)
+
+
+@click.group()
+def ledger() -> None:
+    """Inspect the verification ledger."""
+
+
+@ledger.command(name="show")
+@click.option("--spec", "spec_name", help="Only show entries for this spec")
+@click.option("--limit", "-n", default=20, show_default=True, help="Maximum entries to show")
+def show(spec_name: str | None, limit: int) -> None:
+    """Show recorded verifications, most recent first.
+
+    \b
+    Examples:
+      axiom ledger show
+      axiom ledger show --spec validate_email -n 5
+    """
+    path = load_settings().get_ledger_path()
+    try:
+        entries = read_entries(path)
+    except AxiomError as e:
+        raise click.ClickException(str(e)) from e
+
+    if spec_name:
+        entries = [e for e in entries if e.spec_name == spec_name]
+    if not entries:
+        click.echo("No verifications recorded.")
+        return
+
+    for entry in reversed(entries[-limit:]):
+        status = "✓" if entry.success else "✗"
+        click.echo(f"{status} #{entry.index} {entry.spec_name}  {entry.timestamp}")
+        click.echo(f"    examples:   {_format_counts(entry.examples)}")
+        click.echo(f"    invariants: {_format_counts(entry.invariants)}")
+        click.echo(f"    spec {entry.spec_hash[:12]}  code {entry.code_hash[:12]}")
+
+
+@ledger.command(name="verify")
+def verify() -> None:
+    """Check that the ledger has not been edited.
+
+    Exits with an error if any entry was changed, removed or reordered.
+    Prints the head hash, which can be recorded elsewhere to detect
+    truncation or a full rewrite.
+    """
+    path = load_settings().get_ledger_path()
+    status = verify_chain(path)
+
+    if not status.valid:
+        raise click.ClickException(
+            f"Ledger chain is broken at line {(status.broken_at or 0) + 1}: {status.reason}. "
+            f"{pluralize(status.entries, 'earlier entry', 'earlier entries')} intact."
+        )
+
+    click.echo(f"✓ Ledger intact: {pluralize(status.entries, 'entry', 'entries')}")
+    click.echo(f"  Head: {status.head_hash}")

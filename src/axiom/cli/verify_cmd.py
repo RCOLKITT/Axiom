@@ -23,10 +23,12 @@ from axiom.verify.interactive import (
     format_failure_summary,
     format_interactive_failure,
 )
+from axiom.verify.ledger import record_verification
 from axiom.verify.reporter import format_result, format_summary
 
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
+    from axiom.verify.models import VerificationResult
 
 logger = structlog.get_logger()
 
@@ -134,6 +136,19 @@ def verify(
         raise click.ClickException(f"Verification failed: {e}") from None
 
 
+def _record(spec: Spec, code: str, result: VerificationResult, settings: Settings) -> None:
+    """Append a verification result to the ledger when the ledger is enabled.
+
+    Args:
+        spec: The spec that was verified.
+        code: The code that was verified.
+        result: The verification outcome.
+        settings: Axiom settings.
+    """
+    if settings.verification.enable_ledger:
+        record_verification(settings.get_ledger_path(), spec, code, result)
+
+
 def _verify_directory(
     ctx: click.Context,
     directory: Path,
@@ -174,6 +189,7 @@ def _verify_directory(
         try:
             code_content = code_path.read_text(encoding="utf-8")
             result = verify_spec(spec, code_content, settings)
+            _record(spec, code_content, result, settings)
             results.append(result)
 
             # Brief output
@@ -278,6 +294,7 @@ def _verify_single_spec(
     click.echo("")
 
     result = verify_spec(spec, code_content, settings)
+    _record(spec, code_content, result, settings)
 
     # Display results
     output = format_result(result, verbose=verbose)
@@ -527,6 +544,7 @@ def verify_all(
 
                 code_content = code_path.read_text(encoding="utf-8")
                 result = verify_spec(spec, code_content, settings)
+                _record(spec, code_content, result, settings)
                 results.append(result)
 
                 # Brief output

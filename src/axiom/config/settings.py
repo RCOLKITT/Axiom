@@ -38,6 +38,7 @@ class VerificationSettings(BaseModel):
     run_performance: bool = False
     hypothesis_max_examples: int = 100
     timeout_seconds: int = 120
+    enable_ledger: bool = True
 
 
 class CacheSettings(BaseModel):
@@ -166,6 +167,21 @@ class Settings(BaseModel):
             Absolute path to the provenance log file.
         """
         return self.get_cache_dir(base_path) / "provenance.jsonl"
+
+    def get_ledger_path(self, base_path: Path | None = None) -> Path:
+        """Get the absolute path to the verification ledger.
+
+        The ledger lives outside the cache directory so it can be committed.
+
+        Args:
+            base_path: Base path to resolve relative paths from.
+                      Defaults to current working directory.
+
+        Returns:
+            Absolute path to the ledger file.
+        """
+        base = base_path or Path.cwd()
+        return base / ".axiom" / "ledger.jsonl"
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:

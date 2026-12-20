@@ -393,6 +393,37 @@ axiom provenance clear [OPTIONS]
 |--------|-------------|
 | `--yes` | Skip confirmation |
 
+### `axiom ledger`
+
+Inspect the verification ledger. `axiom verify` and `axiom build <spec>` append one entry per verification to `.axiom/ledger.jsonl`. Each entry holds the spec hash, the code hash, the per-check counts and the hash of the previous entry.
+
+```bash
+axiom ledger COMMAND
+```
+
+#### `axiom ledger show`
+
+Show recorded verifications, most recent first.
+
+```bash
+axiom ledger show
+axiom ledger show --spec validate_email -n 5
+```
+
+#### `axiom ledger verify`
+
+Check that no entry was edited, removed or reordered. Exits non-zero if the chain is broken, and prints the head hash when it is intact.
+
+```bash
+axiom ledger verify
+```
+
+The chain cannot detect a truncated tail or a full rewrite on its own. Commit the ledger, or record the head hash somewhere else, to cover that.
+
+Set `enable_ledger = false` under `[verification]` in `axiom.toml` to turn recording off.
+
+---
+
 ### `axiom doctor`
 
 Check system configuration and dependencies.

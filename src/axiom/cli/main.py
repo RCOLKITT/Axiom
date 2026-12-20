@@ -26,6 +26,7 @@ from axiom.cli.doctor_cmd import doctor
 from axiom.cli.explain_cmd import explain
 from axiom.cli.infer_cmd import infer, infer_all
 from axiom.cli.init_cmd import init
+from axiom.cli.ledger_cmd import ledger
 from axiom.cli.lint_cmd import lint
 from axiom.cli.lsp_cmd import lsp
 from axiom.cli.new_cmd import new
@@ -114,6 +115,7 @@ cli.add_command(infer)
 cli.add_command(infer_all)
 cli.add_command(cache)
 cli.add_command(provenance)
+cli.add_command(ledger)
 cli.add_command(prove)
 cli.add_command(lsp)
 cli.add_command(diff)
