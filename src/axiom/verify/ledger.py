@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError
 from axiom import __version__ as AXIOM_VERSION
 from axiom._generated import hash_content
 from axiom.errors import AxiomError
+from axiom.gate import final_decision
 from axiom.spec.models import Spec
 from axiom.verify.models import CheckStatus, VerificationResult
 
@@ -96,6 +97,18 @@ class CrossVendorCounts(BaseModel):
     incomplete: int | None = None
 
 
+class GateCounts(BaseModel):
+    """What the quality gate let through for a verification.
+
+    Attributes:
+        tolerated: Findings within the allowance for their severity.
+        exempted: Findings covered by an exemption.
+    """
+
+    tolerated: int = 0
+    exempted: int = 0
+
+
 class LedgerEntry(BaseModel):
     """One recorded verification.
 
@@ -116,6 +129,8 @@ class LedgerEntry(BaseModel):
         cross_vendor_error: Why a requested cross-vendor verification did not run, if it did not.
         constitution_hash: SHA-256 of the constitution file in force, absent if there was none.
         constitution_violations: How many constitution rules were broken, absent if none.
+        gate: Findings the quality gate tolerated or exempted, absent if there were none.
+        code_not_run: True when a constitution rule kept the code from being executed.
             When present, the code was not run.
         prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
         entry_hash: SHA-256 of every other field in this entry.
@@ -137,6 +152,8 @@ class LedgerEntry(BaseModel):
     cross_vendor_error: str | None = None
     constitution_hash: str | None = None
     constitution_violations: int | None = None
+    gate: GateCounts | None = None
+    code_not_run: bool | None = None
     prev_hash: str
     entry_hash: str
 
@@ -317,6 +334,8 @@ def record_verification(
             ) from e
 
     spec_json = json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    # The gate judges the review findings together with the ones verification recorded.
+    decision = final_decision(result, date.today(), adversarial, cross_vendor)
     payload: dict[str, Any] = {
         "index": len(lines),
         "timestamp": datetime.now(UTC).isoformat(),
@@ -325,12 +344,9 @@ def record_verification(
         "code_hash": hash_content(code),
         "axiom_version": AXIOM_VERSION,
         "success": result.success
+        and decision.passed
         and not adversarial_error
-        and not cross_vendor_error
-        and not (adversarial is not None and bool(adversarial.confirmed or adversarial.incomplete))
-        and not (
-            cross_vendor is not None and bool(cross_vendor.disputed or cross_vendor.incomplete)
-        ),
+        and not cross_vendor_error,
         "examples": _count([r.status for r in result.example_results]).model_dump(),
         "invariants": _count([r.status for r in result.invariant_results]).model_dump(),
         "performance": _count([r.status for r in result.performance_results]).model_dump(),
@@ -352,6 +368,12 @@ def record_verification(
         payload["constitution_hash"] = result.constitution_hash
     if result.constitution_violations:
         payload["constitution_violations"] = len(result.constitution_violations)
+    if not result.code_was_run:
+        payload["code_not_run"] = True
+    if decision.tolerated or decision.exempted:
+        payload["gate"] = GateCounts(
+            tolerated=len(decision.tolerated), exempted=len(decision.exempted)
+        ).model_dump()
     if cross_vendor_error:
         payload["cross_vendor_error"] = cross_vendor_error
     if cross_vendor:

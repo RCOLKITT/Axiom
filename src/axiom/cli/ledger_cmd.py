@@ -86,8 +86,13 @@ def show(spec_name: str | None, limit: int) -> None:
             )
         if entry.constitution_violations:
             click.echo(
-                f"    constitution: {pluralize(entry.constitution_violations, 'rule')} broken; "
-                "the code was not run"
+                f"    constitution: {pluralize(entry.constitution_violations, 'rule')} broken"
+                + ("; the code was not run" if entry.code_not_run else "")
+            )
+        if entry.gate:
+            click.echo(
+                f"    quality gate: {entry.gate.tolerated} tolerated, "
+                f"{entry.gate.exempted} exempted"
             )
         hashes = f"    spec {entry.spec_hash[:12]}  code {entry.code_hash[:12]}"
         if entry.constitution_hash:

@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from axiom.gate import Exemption, Finding, GateDecision, GateRules
+
 
 class CheckStatus(Enum):
     """Status of a single check."""
@@ -99,8 +101,14 @@ class VerificationResult:
         performance_results: Results from running performance tests.
         duration_ms: Total verification time.
         error: Global error message if verification couldn't complete.
-        constitution_violations: Constitution rules the spec or code breaks. When
-            there are any, the code was not run.
+        constitution_violations: Constitution rules the spec or code breaks and
+            has no exemption for.
+        code_was_run: False when a banned-call, banned-import or banned-text rule
+            was broken, so the code was not executed.
+        findings: Every problem found, before the quality gate judges them.
+        gate: The quality gate's decision over the findings.
+        gate_rules: The gate allowances that were applied.
+        exemptions: The exemptions that were in force.
         constitution_hash: SHA-256 of the constitution file the checks were made
             against, or None when there was no constitution.
     """
@@ -114,6 +122,11 @@ class VerificationResult:
     error: str | None = None
     constitution_violations: list[str] = field(default_factory=list)
     constitution_hash: str | None = None
+    code_was_run: bool = True
+    findings: list[Finding] = field(default_factory=list)
+    gate: GateDecision | None = None
+    gate_rules: GateRules = field(default_factory=GateRules)
+    exemptions: list[Exemption] = field(default_factory=list)
 
     @property
     def examples_passed(self) -> int:

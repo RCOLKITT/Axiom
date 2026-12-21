@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from axiom._generated import truncate_string
+from axiom.gate import format_decision
 from axiom.verify.models import CheckStatus, VerificationResult
 
 if TYPE_CHECKING:
@@ -67,6 +68,11 @@ def format_result(result: VerificationResult, verbose: bool = False) -> str:
     # Global error
     if result.error:
         lines.append(f"  Error: {result.error}")
+
+    # What the quality gate let through is always shown, so a pass with
+    # tolerated or exempted findings never reads as a clean pass.
+    if result.gate:
+        lines.extend(f"  {line}" for line in format_decision(result.gate))
 
     # Verbose output: show all failures
     if verbose or not result.success:

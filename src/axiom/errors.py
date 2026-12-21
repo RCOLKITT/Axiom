@@ -83,7 +83,8 @@ class ConstitutionError(AxiomError):
         super().__init__(
             f"'{spec_name}' breaks the project constitution (.axiom/constitution.yaml):\n"
             f"{listed}\n"
-            "Change the spec or the code to comply, or change the rule in the constitution."
+            "Change the spec or the code to comply, change the rule in the constitution, "
+            "or add an exemption there with a reason and an expiry date."
         )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import click
@@ -11,10 +12,11 @@ from axiom.config import load_settings
 from axiom.constitution import (
     CONSTITUTION_TEMPLATE,
     check_code,
-    check_spec,
     load_constitution,
+    spec_findings,
 )
 from axiom.errors import AxiomError
+from axiom.gate import Finding, evaluate, format_decision
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Spec
 
@@ -40,7 +42,13 @@ def _generated_artifacts(
     if direct.is_file():
         artifacts.append((direct, spec.metadata.target or "python:function"))
     if generated_dir.is_dir():
-        for language_dir in sorted(path for path in generated_dir.iterdir() if path.is_dir()):
+        # __pycache__ and hidden directories hold compiled or tool files, not targets.
+        language_dirs = sorted(
+            path
+            for path in generated_dir.iterdir()
+            if path.is_dir() and not path.name.startswith(("_", "."))
+        )
+        for language_dir in language_dirs:
             for candidate in sorted(language_dir.glob(f"{spec_file.stem}.*")):
                 if candidate.is_file():
                     artifacts.append((candidate, f"{language_dir.name}:function"))
@@ -92,21 +100,30 @@ def check(spec_path: str | None) -> None:
         broken = 0
         for spec_file in spec_files:
             spec = parse_spec_file(spec_file)
-            violations = check_spec(rules, spec)
+            findings = spec_findings(rules, spec)
             notes: list[str] = []
             artifacts = _generated_artifacts(spec_file, spec, settings.get_generated_dir())
             for code_path, target in artifacts:
                 report = check_code(rules, code_path.read_text(encoding="utf-8"), target)
                 shown = code_path.relative_to(settings.get_generated_dir())
-                violations += [f"{shown}: {violation}" for violation in report.violations]
+                findings += [
+                    Finding(rule=finding.rule, message=f"{shown}: {finding.message}")
+                    for finding in report.findings
+                ]
                 if report.not_assessed:
                     notes.append(f"{shown}: not assessed: {', '.join(report.not_assessed)}")
             if not artifacts:
                 notes.append("no generated code yet; only the spec's rules were checked")
 
+            decision = evaluate(
+                findings, spec.spec_name, rules.gate, rules.exemptions, date.today()
+            )
+            violations = [finding.message for finding in decision.blocking]
             click.echo(f"{'✗' if violations else '✓'} {spec.spec_name}")
             for violation in violations:
                 click.echo(f"    {violation}")
+            for line in format_decision(decision):
+                click.echo(f"    {line}")
             for note in notes:
                 click.echo(f"    ({note})")
             broken += bool(violations)
