@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from axiom.constitution import check_code, check_spec, load_constitution
+from axiom.errors import ConstitutionError
 from axiom.spec.models import Spec
 from axiom.spec.parser import parse_spec_file
 from axiom.verify.example_runner import run_examples
@@ -22,6 +24,57 @@ if TYPE_CHECKING:
     from axiom.config.settings import Settings
 
 logger = structlog.get_logger()
+
+
+def constitution_violations(spec: Spec, code: str | None, settings: Settings) -> list[str]:
+    """List the constitution rules a spec, and optionally its code, breaks.
+
+    Args:
+        spec: The parsed spec.
+        code: The generated code, or None to check the spec's own rules only.
+        settings: Axiom settings.
+
+    Returns:
+        One message per broken rule. Empty when there is no constitution.
+
+    Raises:
+        ConfigError: If the constitution file is not valid.
+    """
+    constitution = load_constitution(settings.get_constitution_path())
+    if constitution is None:
+        return []
+    violations = check_spec(constitution, spec)
+    if code is not None:
+        report = check_code(constitution, code, spec.metadata.target or "python:function")
+        violations += report.violations
+        if report.not_assessed:
+            logger.warning(
+                "Constitution rules not assessed for this target",
+                spec=spec.spec_name,
+                target=spec.metadata.target,
+                rules=report.not_assessed,
+            )
+    return violations
+
+
+def enforce_constitution(spec: Spec, settings: Settings, code: str | None = None) -> None:
+    """Refuse a spec, or the code about to be written for it, that breaks the constitution.
+
+    Build commands call this before writing output whether or not verification
+    is on, so skipping verification cannot write code the constitution forbids.
+
+    Args:
+        spec: The parsed spec.
+        settings: Axiom settings.
+        code: The code about to be written, or None to check the spec's own rules only.
+
+    Raises:
+        ConstitutionError: If any rule is broken.
+        ConfigError: If the constitution file is not valid.
+    """
+    violations = constitution_violations(spec, code, settings)
+    if violations:
+        raise ConstitutionError(spec.spec_name, violations)
 
 
 def verify_spec(
@@ -52,6 +105,20 @@ def verify_spec(
     language = target.split(":")[0].lower() if target else "python"
 
     logger.info("Starting verification", spec=spec.spec_name, language=language)
+
+    # Code that breaks the constitution is not run: a rule may be there to keep
+    # exactly that code from executing.
+    violations = constitution_violations(spec, code, settings)
+    if violations:
+        logger.info(
+            "Constitution violated; code not run", spec=spec.spec_name, violations=len(violations)
+        )
+        return VerificationResult(
+            spec_name=spec.spec_name,
+            success=False,
+            duration_ms=int((time.time() - start_time) * 1000),
+            constitution_violations=violations,
+        )
 
     example_results = []
     invariant_results = []

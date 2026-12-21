@@ -19,7 +19,7 @@ from axiom.config import load_settings
 from axiom.errors import AxiomError
 from axiom.security.scanner import scan_spec_file
 from axiom.spec import parse_spec_file
-from axiom.verify.harness import verify_code_string, verify_spec
+from axiom.verify.harness import enforce_constitution, verify_code_string, verify_spec
 
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
@@ -152,6 +152,7 @@ class SpecFileHandler(FileSystemEventHandler):
                 cache_store.put(spec, model, code, AXIOM_VERSION)
 
             # Write output
+            enforce_constitution(spec, self.settings, code)
             click.echo("  → Writing...", nl=False)
             output_path.write_text(code, encoding="utf-8")
             click.echo(f" ✓ → {output_path}")

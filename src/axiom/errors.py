@@ -68,6 +68,25 @@ class GenerationError(AxiomError):
         super().__init__(f"Generation failed for '{spec_name}'{attempt_info}: {message}")
 
 
+class ConstitutionError(AxiomError):
+    """Raised when a spec or its generated code breaks the project constitution.
+
+    Args:
+        spec_name: Name of the spec being built.
+        violations: One message per broken rule.
+    """
+
+    def __init__(self, spec_name: str, violations: list[str]) -> None:
+        self.spec_name = spec_name
+        self.violations = violations
+        listed = "\n".join(f"  - {violation}" for violation in violations)
+        super().__init__(
+            f"'{spec_name}' breaks the project constitution (.axiom/constitution.yaml):\n"
+            f"{listed}\n"
+            "Change the spec or the code to comply, or change the rule in the constitution."
+        )
+
+
 class VerificationError(AxiomError):
     """Raised when verification fails.
 

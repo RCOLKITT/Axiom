@@ -10,6 +10,7 @@ import structlog
 
 from axiom._generated import pluralize
 from axiom.config import load_settings
+from axiom.constitution import constitution_hash
 from axiom.errors import AxiomError
 from axiom.escape.verifier import HandWrittenVerificationResult, verify_hand_written_interface
 from axiom.sandbox.config import SandboxConfig
@@ -235,6 +236,7 @@ def _record(
             adversarial_error,
             cross_vendor,
             cross_vendor_error,
+            constitution_hash(settings.get_constitution_path()),
         )
 
 

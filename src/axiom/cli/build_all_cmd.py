@@ -21,6 +21,7 @@ from axiom.config import load_settings
 from axiom.security.scanner import scan_spec_file
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Metadata, Spec
+from axiom.verify.harness import enforce_constitution
 
 if TYPE_CHECKING:
     pass
@@ -165,6 +166,7 @@ def build_all(
                     click.echo(f"  → {target}: generated ({duration}ms)")
 
                 # Write output
+                enforce_constitution(variant_spec, settings, code)
                 output_path.write_text(code, encoding="utf-8")
                 results[spec_name][target] = "success"
 

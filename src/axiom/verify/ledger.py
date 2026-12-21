@@ -114,6 +114,9 @@ class LedgerEntry(BaseModel):
         adversarial_error: Why a requested adversarial review did not run, if it did not.
         cross_vendor: Cross-vendor verification counts, absent if none ran.
         cross_vendor_error: Why a requested cross-vendor verification did not run, if it did not.
+        constitution_hash: SHA-256 of the constitution file in force, absent if there was none.
+        constitution_violations: How many constitution rules were broken, absent if none.
+            When present, the code was not run.
         prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
         entry_hash: SHA-256 of every other field in this entry.
     """
@@ -132,6 +135,8 @@ class LedgerEntry(BaseModel):
     adversarial_error: str | None = None
     cross_vendor: CrossVendorCounts | None = None
     cross_vendor_error: str | None = None
+    constitution_hash: str | None = None
+    constitution_violations: int | None = None
     prev_hash: str
     entry_hash: str
 
@@ -280,6 +285,7 @@ def record_verification(
     adversarial_error: str | None = None,
     cross_vendor: CrossVendorResult | None = None,
     cross_vendor_error: str | None = None,
+    constitution_hash: str | None = None,
 ) -> LedgerEntry:
     """Append a verification result to the ledger.
 
@@ -293,6 +299,7 @@ def record_verification(
         cross_vendor: The cross-vendor verification outcome, if one ran.
         cross_vendor_error: Why a requested cross-vendor verification did not run.
             Marks the entry as failed.
+        constitution_hash: SHA-256 of the constitution file in force, if there was one.
 
     Returns:
         The entry that was appended.
@@ -343,6 +350,10 @@ def record_verification(
             invalid=adversarial.invalid,
             incomplete=len(adversarial.incomplete) or None,
         ).model_dump(exclude_none=True)
+    if constitution_hash:
+        payload["constitution_hash"] = constitution_hash
+    if result.constitution_violations:
+        payload["constitution_violations"] = len(result.constitution_violations)
     if cross_vendor_error:
         payload["cross_vendor_error"] = cross_vendor_error
     if cross_vendor:

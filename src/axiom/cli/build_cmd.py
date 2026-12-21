@@ -17,6 +17,7 @@ from axiom.codegen.post_processor import (
     validate_function_exists,
 )
 from axiom.config import load_settings
+from axiom.constitution import constitution_hash
 from axiom.errors import AxiomError, SecurityError
 from axiom.escape.protected_blocks import extract_protected_blocks, inject_protected_blocks
 from axiom.security.provenance import ProvenanceLog, create_provenance_entry
@@ -24,7 +25,7 @@ from axiom.security.scanner import scan_spec_file
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Spec
 from axiom.spec.resolver import CycleError, get_build_order
-from axiom.verify.harness import verify_code_string
+from axiom.verify.harness import enforce_constitution, verify_code_string
 
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
@@ -419,6 +420,9 @@ def _build_spec_with_deps(
     start_time = time.time()
     spec_content = spec_path.read_text()
 
+    # A spec that breaks the constitution is refused before any model is called
+    enforce_constitution(spec, settings)
+
     # Extract protected blocks from existing output if it exists
     protected_blocks = []
     if output_path.exists():
@@ -457,6 +461,7 @@ def _build_spec_with_deps(
 
             # Write output
             output_path.parent.mkdir(parents=True, exist_ok=True)
+            enforce_constitution(spec, settings, final_code)
             output_path.write_text(final_code, encoding="utf-8")
 
             # Log provenance
@@ -519,6 +524,7 @@ def _build_spec_with_deps(
 
                     # Write output
                     output_path.parent.mkdir(parents=True, exist_ok=True)
+                    enforce_constitution(spec, settings, final_code)
                     output_path.write_text(final_code, encoding="utf-8")
 
                     return output_path, True
@@ -611,6 +617,7 @@ def _build_spec_with_deps(
 
     # Write output
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    enforce_constitution(spec, settings, final_code)
     output_path.write_text(final_code, encoding="utf-8")
 
     return output_path, False
@@ -732,6 +739,9 @@ def _build_single_spec(
     spec_content = spec_file.read_text()
     click.echo(" ✓")
 
+    # A spec that breaks the constitution is refused before any model is called
+    enforce_constitution(spec, settings)
+
     # Determine output path
     if output:
         output_path = Path(output)
@@ -777,6 +787,7 @@ def _build_single_spec(
             # Write output
             click.echo("  → Writing output...", nl=False)
             output_path.parent.mkdir(parents=True, exist_ok=True)
+            enforce_constitution(spec, settings, final_code)
             output_path.write_text(final_code, encoding="utf-8")
             click.echo(" ✓")
 
@@ -845,6 +856,7 @@ def _build_single_spec(
                     # Write output
                     click.echo("  → Writing output...", nl=False)
                     output_path.parent.mkdir(parents=True, exist_ok=True)
+                    enforce_constitution(spec, settings, final_code)
                     output_path.write_text(final_code, encoding="utf-8")
                     click.echo(" ✓")
 
@@ -966,6 +978,7 @@ def _build_single_spec(
     # Step 8: Write output
     click.echo("  → Writing output...", nl=False)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    enforce_constitution(spec, settings, final_code)
     output_path.write_text(final_code, encoding="utf-8")
     click.echo(" ✓")
 
@@ -1038,7 +1051,15 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
 
     if settings.verification.enable_ledger:
         record_verification(
-            settings.get_ledger_path(), spec, code, result, review, review_error, cross, cross_error
+            settings.get_ledger_path(),
+            spec,
+            code,
+            result,
+            review,
+            review_error,
+            cross,
+            cross_error,
+            constitution_hash(settings.get_constitution_path()),
         )
     print_result(result, verbose=verbose)
     if review:

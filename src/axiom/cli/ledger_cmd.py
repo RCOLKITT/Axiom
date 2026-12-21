@@ -84,7 +84,15 @@ def show(spec_name: str | None, limit: int) -> None:
                 + (f", {cv.incomplete} did not complete" if cv.incomplete else "")
                 + f" ({cv.model}, {cv.provider})"
             )
-        click.echo(f"    spec {entry.spec_hash[:12]}  code {entry.code_hash[:12]}")
+        if entry.constitution_violations:
+            click.echo(
+                f"    constitution: {pluralize(entry.constitution_violations, 'rule')} broken; "
+                "the code was not run"
+            )
+        hashes = f"    spec {entry.spec_hash[:12]}  code {entry.code_hash[:12]}"
+        if entry.constitution_hash:
+            hashes += f"  constitution {entry.constitution_hash[:12]}"
+        click.echo(hashes)
 
 
 @ledger.command(name="verify")

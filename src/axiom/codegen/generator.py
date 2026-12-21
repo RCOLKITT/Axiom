@@ -17,6 +17,7 @@ from axiom.codegen.prompt_builder import (
     build_system_prompt,
     build_user_prompt,
 )
+from axiom.constitution import describe_generation_rules, load_constitution
 from axiom.errors import APIError, GenerationError
 
 if TYPE_CHECKING:
@@ -80,6 +81,8 @@ def generate_code(
 
     start_time = time.time()
     failures: list[str] = []
+    constitution = load_constitution(settings.get_constitution_path())
+    project_rules = describe_generation_rules(constitution) if constitution else ""
 
     for attempt in range(1, max_retries + 1):
         logger.debug("Generation attempt", attempt=attempt, spec=spec.spec_name)
@@ -90,6 +93,9 @@ def generate_code(
                 user_prompt = build_user_prompt(spec)
             else:
                 user_prompt = build_retry_prompt(spec, failures)
+
+            if project_rules:
+                user_prompt = f"{user_prompt}\n\n{project_rules}"
 
             system_prompt = build_system_prompt(spec.metadata.target)
 
@@ -190,6 +196,9 @@ def generate_with_verification(
             user_prompt = build_user_prompt(spec)
         else:
             user_prompt = build_retry_prompt(spec, all_failures)
+        constitution = load_constitution(settings.get_constitution_path())
+        if constitution and (project_rules := describe_generation_rules(constitution)):
+            user_prompt = f"{user_prompt}\n\n{project_rules}"
 
         system_prompt = build_system_prompt(spec.metadata.target)
 
