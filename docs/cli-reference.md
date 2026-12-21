@@ -508,6 +508,29 @@ exemptions:
 - Allowances and exemptions apply everywhere the rules do: `axiom verify`, the build commands with or without `--no-verify`, and `axiom constitution check`.
 - A pass with tolerated or exempted findings always lists them under "Quality gate", and the ledger records how many there were.
 
+#### Passed, failed, not verified
+
+Every verification report gives one of three outcomes:
+
+| Outcome | Meaning |
+|---------|---------|
+| `✓ PASSED` | Nothing blocked the spec and at least one check ran |
+| `✗ FAILED` | A finding blocked the spec |
+| `⊘ NOT VERIFIED` | Nothing failed, but no check ran, so nothing is known about the code |
+
+Below the results, "Not assessed" lists what was asked for but never checked, with the reason: an invariant with no `check` expression, checks turned off in `axiom.toml`, a spec with no examples, constitution rules that do not apply to the target, or checks skipped because a constitution rule kept the code from running.
+
+```
+✓ clamp_percent — PASSED
+  2/2 examples | 1/2 invariants (1 skipped)
+  Not assessed (1):
+    - invariant 'Never surprises the caller': it has no 'check' expression, so nothing can test it
+```
+
+- NOT VERIFIED exits 0. `min_examples` and `require_invariants` under `spec:` in the constitution fail a spec that does not define checks. They do not fail a spec whose checks are defined but turned off.
+- `axiom verify <dir>` counts specs with no generated code separately as not verified, and fails if any spec could not be verified because of an error.
+- The ledger records how many items were not assessed, and marks an entry where no check ran with ⊘.
+
 ### `axiom ledger`
 
 Inspect the verification ledger. `axiom verify` and `axiom build <spec>` append one entry per verification to `.axiom/ledger.jsonl`. Each entry holds the spec hash, the code hash, the per-check counts and the hash of the previous entry.

@@ -19,6 +19,7 @@ from axiom.config import load_settings
 from axiom.errors import AxiomError
 from axiom.security.scanner import scan_spec_file
 from axiom.spec import parse_spec_file
+from axiom.verify.coverage import Outcome, outcome_of
 from axiom.verify.harness import (
     cached_code_allowed,
     enforce_constitution,
@@ -185,7 +186,9 @@ class SpecFileHandler(FileSystemEventHandler):
                     f"{verify_result.invariants_passed}/{verify_result.invariants_total} invariants"
                 )
 
-                if verify_result.success:
+                if outcome_of(verify_result) is Outcome.NOT_VERIFIED:
+                    click.echo("    ⊘ not verified: no check ran")
+                elif verify_result.success:
                     click.echo(f"    ✓ {examples_str}, {invariants_str}")
                 else:
                     click.echo(f"    ✗ {examples_str}, {invariants_str}")

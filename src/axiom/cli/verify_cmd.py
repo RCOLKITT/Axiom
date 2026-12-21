@@ -23,6 +23,7 @@ from axiom.verify.adversarial import (
     format_adversarial_result,
     run_adversarial_review,
 )
+from axiom.verify.coverage import OUTCOME_ICON, Outcome, outcome_of
 from axiom.verify.cross_vendor import (
     CrossVendorResult,
     format_cross_vendor_result,
@@ -265,6 +266,8 @@ def _verify_directory(
     escape_hatch_results: list[HandWrittenVerificationResult] = []
     total = 0
     success = 0
+    no_code = 0
+    errored = 0
 
     for name, spec, _spec_path in get_build_order(directory):
         total += 1
@@ -272,7 +275,8 @@ def _verify_directory(
         # Find corresponding code
         code_path = settings.get_generated_dir() / f"{spec.metadata.name}.py"
         if not code_path.exists():
-            click.echo(f"    ⊘ {name} (code not found: {code_path})")
+            click.echo(f"    ⊘ {name} — not verified (code not found: {code_path})")
+            no_code += 1
             continue
 
         try:
@@ -281,15 +285,17 @@ def _verify_directory(
             _record(spec, code_content, result, settings)
             results.append(result)
 
-            # Brief output
-            status = "✓" if result.success else "✗"
+            # Brief output. A spec with no failures and no check that ran is not a pass.
+            outcome = outcome_of(result)
             click.echo(
-                f"    {status} {name} — "
+                f"    {OUTCOME_ICON[outcome]} {name} — "
                 f"{result.examples_passed}/{result.examples_total} examples, "
                 f"{result.invariants_passed}/{result.invariants_total} invariants"
+                + (f", {len(result.not_assessed)} not assessed" if result.not_assessed else "")
+                + (" — not verified: no check ran" if outcome is Outcome.NOT_VERIFIED else "")
             )
 
-            if result.success:
+            if outcome is Outcome.PASSED:
                 success += 1
 
             # Verify escape hatches if requested
@@ -300,10 +306,15 @@ def _verify_directory(
         except Exception as e:
             click.echo(f"    ✗ {name}: {e}")
             logger.debug("Verification failed", spec=name, error=str(e))
+            errored += 1
 
     # Summary
     click.echo("")
     click.echo(f"Verify complete: {success}/{total} specs passed")
+    if no_code:
+        click.echo(f"Not verified: {pluralize(no_code, 'spec')} with no generated code")
+    if errored:
+        click.echo(f"Could not be verified: {pluralize(errored, 'spec')} (see errors above)")
 
     if results:
         click.echo(format_summary(results))
@@ -324,7 +335,8 @@ def _verify_directory(
                 if eh_result.error_message:
                     click.echo(f"        Error: {eh_result.error_message}")
 
-    failed = sum(1 for r in results if not r.success)
+    # A spec that could not be verified is a failure, not a gap in the list.
+    failed = sum(1 for r in results if not r.success) + errored
     escape_failed = len([r for r in escape_hatch_results if not r.interface_matches])
 
     if failed > 0 or escape_failed > 0:
@@ -599,8 +611,16 @@ def _verify_sandboxed(
             examples=examples,
         )
 
-        if result.success:
-            click.echo(f"    ✓ {spec_name} — {len(examples)} examples passed")
+        # The sandbox runs examples only; say so when the spec asks for more.
+        unchecked = (
+            f"; {len(spec.invariants)} invariants not assessed (sandboxed mode runs examples only)"
+            if spec.invariants
+            else ""
+        )
+        if result.success and not examples:
+            click.echo(f"    ⊘ {spec_name} — not verified: the spec has no examples{unchecked}")
+        elif result.success:
+            click.echo(f"    ✓ {spec_name} — {len(examples)} examples passed{unchecked}")
             passed += 1
         else:
             click.echo(f"    ✗ {spec_name}")
@@ -672,6 +692,8 @@ def verify_all(
         click.echo("")
 
         results = []
+        no_code = 0
+        errored = 0
         for spec_file in sorted(spec_files):
             try:
                 spec = parse_spec_file(spec_file)
@@ -679,7 +701,8 @@ def verify_all(
                 # Find corresponding code
                 code_path = settings.get_generated_dir() / f"{spec.metadata.name}.py"
                 if not code_path.exists():
-                    click.echo(f"⊘ {spec.spec_name} — code not found")
+                    click.echo(f"⊘ {spec.spec_name} — not verified: code not found")
+                    no_code += 1
                     continue
 
                 code_content = code_path.read_text(encoding="utf-8")
@@ -687,25 +710,33 @@ def verify_all(
                 _record(spec, code_content, result, settings)
                 results.append(result)
 
-                # Brief output
-                status = "✓" if result.success else "✗"
+                # Brief output. A spec with no failures and no check that ran is not a pass.
+                outcome = outcome_of(result)
                 click.echo(
-                    f"{status} {spec.spec_name} — "
+                    f"{OUTCOME_ICON[outcome]} {spec.spec_name} — "
                     f"{result.examples_passed}/{result.examples_total} examples, "
                     f"{result.invariants_passed}/{result.invariants_total} invariants"
+                    + (f", {len(result.not_assessed)} not assessed" if result.not_assessed else "")
+                    + (" — not verified: no check ran" if outcome is Outcome.NOT_VERIFIED else "")
                 )
 
             except Exception as e:
                 click.echo(f"✗ {spec_file.name} — error: {e}")
+                errored += 1
 
         # Summary
         if results:
             click.echo("")
             click.echo(format_summary(results))
+        if no_code:
+            click.echo(f"Not verified: {pluralize(no_code, 'spec')} with no generated code")
+        if errored:
+            click.echo(f"Could not be verified: {pluralize(errored, 'spec')} (see errors above)")
 
-            failed = sum(1 for r in results if not r.success)
-            if failed > 0:
-                raise click.ClickException(f"{pluralize(failed, 'spec')} failed verification")
+        # A spec that could not be verified is a failure, not a gap in the list.
+        failed = sum(1 for r in results if not r.success) + errored
+        if failed > 0:
+            raise click.ClickException(f"{pluralize(failed, 'spec')} failed verification")
 
     except click.ClickException:
         raise

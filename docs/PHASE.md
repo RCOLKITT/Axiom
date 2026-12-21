@@ -45,7 +45,34 @@
 - `axiom verify --sandboxed` applies the gate to constitution rules only; its example results are pass or fail
 - An exemption that matches nothing is not reported
 
-## Phase 10C Next — Coverage Honesty
+## Phase 10C Complete ✓ — Coverage Honesty
+
+**Target:** A report never calls something passing that was not checked.
+
+**Implemented:**
+- Three outcomes for a spec: PASSED (it succeeded and at least one check ran), FAILED, and NOT VERIFIED (nothing failed, but no check ran)
+- A "Not assessed" list on every report: what was asked for but never checked, and why (`src/axiom/verify/coverage.py`)
+  - an invariant with no `check` expression
+  - examples or invariants turned off in `axiom.toml`
+  - a spec with no examples
+  - invariants on an HTTP spec
+  - constitution rules that cannot be checked for the spec's target
+  - every example and invariant, when a constitution rule kept the code from running
+  - skipped examples and performance checks
+- `axiom verify <dir>` shows the outcome per spec and counts specs with no generated code as not verified, apart from passes
+- A spec that cannot be verified at all (an error before any check) now fails a directory run. Before, it was printed and the run could still exit 0
+- Sandboxed verification says that invariants were not assessed
+- The ledger records `not_assessed` (how many) and `nothing_verified`; `axiom ledger show` marks such an entry ⊘. Entries without gaps hash as before
+- `axiom watch` says when no check ran
+
+**Known limits:**
+- The exit code is unchanged when nothing is verified: NOT VERIFIED exits 0. `spec: min_examples` and `require_invariants` in the constitution fail a spec that defines no checks, but not one whose checks are defined and turned off
+- The report's outcome counts examples, invariants and performance checks only. A run whose only executed checks came from an adversarial or cross-vendor review prints NOT VERIFIED above the review's results; the ledger does count those
+- A skipped adversarial review or cross-vendor run is printed where it always was, not in the "Not assessed" list
+- `axiom quickstart` output is unchanged
+- The `verify-all` command in `verify_cmd.py` is not registered with the CLI (it never was); `axiom verify <dir>` does the same job
+
+## Phase 10D Next — False-Positive Memory
 
 ---
 
