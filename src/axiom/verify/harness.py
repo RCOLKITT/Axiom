@@ -28,6 +28,7 @@ from axiom.gate import (
 )
 from axiom.spec.models import Spec
 from axiom.spec.parser import parse_spec_file
+from axiom.verify.coverage import code_not_run_gap, gaps_after_running, gaps_before_running
 from axiom.verify.example_runner import run_examples
 from axiom.verify.http_runner import run_http_examples
 from axiom.verify.models import VerificationResult
@@ -51,7 +52,7 @@ def _today() -> date:
 
 def _constitution_findings(
     spec: Spec, code: str | None, settings: Settings
-) -> tuple[list[Finding], Constitution | None, str | None]:
+) -> tuple[list[Finding], Constitution | None, str | None, list[str]]:
     """Check a spec and optionally its code against the constitution.
 
     Args:
@@ -60,19 +61,22 @@ def _constitution_findings(
         settings: Axiom settings.
 
     Returns:
-        The rules broken, the constitution that was read, and the SHA-256 of its
-        file. The last two are None when there is no constitution.
+        The rules broken, the constitution that was read, the SHA-256 of its
+        file, and the rules in force that could not be checked for the spec's
+        target. The constitution and hash are None when there is no constitution.
 
     Raises:
         ConfigError: If the constitution file is not valid.
     """
     constitution, digest = load_constitution_snapshot(settings.get_constitution_path())
     if constitution is None:
-        return [], None, None
+        return [], None, None, []
     findings = spec_findings(constitution, spec)
+    unassessed: list[str] = []
     if code is not None:
         report = check_code(constitution, code, spec.metadata.target or "python:function")
         findings += report.findings
+        unassessed = report.not_assessed
         if report.not_assessed:
             logger.warning(
                 "Constitution rules not assessed for this target",
@@ -80,7 +84,7 @@ def _constitution_findings(
                 target=spec.metadata.target,
                 rules=report.not_assessed,
             )
-    return findings, constitution, digest
+    return findings, constitution, digest, unassessed
 
 
 def _gate(spec: Spec, findings: list[Finding], constitution: Constitution | None) -> GateDecision:
@@ -113,7 +117,7 @@ def constitution_decision(spec: Spec, code: str | None, settings: Settings) -> G
     Raises:
         ConfigError: If the constitution file is not valid.
     """
-    findings, constitution, _ = _constitution_findings(spec, code, settings)
+    findings, constitution, _, _ = _constitution_findings(spec, code, settings)
     return _gate(spec, findings, constitution)
 
 
@@ -220,7 +224,8 @@ def verify_spec(
     # Code that breaks a banned-call, banned-import or banned-text rule is not run:
     # the rule may be there to keep exactly that code from executing. Other rules
     # are safe to run past, so the gate can judge everything together.
-    findings, constitution, rules_hash = _constitution_findings(spec, code, settings)
+    findings, constitution, rules_hash, unassessed = _constitution_findings(spec, code, settings)
+    not_assessed = gaps_before_running(spec, settings, unassessed)
     early = _gate(spec, findings, constitution)
     constitution_rules = {finding.rule for finding in findings}
     not_exempt = [
@@ -241,6 +246,7 @@ def verify_spec(
             constitution_violations=not_exempt,
             constitution_hash=rules_hash,
             code_was_run=False,
+            not_assessed=not_assessed + code_not_run_gap(spec),
             findings=findings,
             gate=early,
             gate_rules=gate_rules,
@@ -307,6 +313,7 @@ def verify_spec(
         gate_rules=gate_rules,
         exemptions=exemptions,
     )
+    result.not_assessed = not_assessed + gaps_after_running(result)
     # The quality gate decides: with no allowances or exemptions, any finding fails.
     result.findings = findings + check_findings(result)
     result.gate = _gate(spec, result.findings, constitution)

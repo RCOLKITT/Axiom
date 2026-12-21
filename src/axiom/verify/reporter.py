@@ -8,6 +8,13 @@ import structlog
 
 from axiom._generated import truncate_string
 from axiom.gate import format_decision
+from axiom.verify.coverage import (
+    OUTCOME_ICON,
+    OUTCOME_WORD,
+    Outcome,
+    format_coverage,
+    outcome_of,
+)
 from axiom.verify.models import CheckStatus, VerificationResult
 
 if TYPE_CHECKING:
@@ -29,9 +36,9 @@ def format_result(result: VerificationResult, verbose: bool = False) -> str:
     lines = []
 
     # Header
-    status_icon = "✓" if result.success else "✗"
-    status_word = "PASSED" if result.success else "FAILED"
-    lines.append(f"{status_icon} {result.spec_name} — {status_word}")
+    # A result with no failures and no check that ran is not called a pass.
+    outcome = outcome_of(result)
+    lines.append(f"{OUTCOME_ICON[outcome]} {result.spec_name} — {OUTCOME_WORD[outcome]}")
 
     # Summary line
     summary_parts = []
@@ -73,6 +80,9 @@ def format_result(result: VerificationResult, verbose: bool = False) -> str:
     # tolerated or exempted findings never reads as a clean pass.
     if result.gate:
         lines.extend(f"  {line}" for line in format_decision(result.gate))
+
+    # What was never checked is always shown, for the same reason.
+    lines.extend(f"  {line}" for line in format_coverage(result))
 
     # Verbose output: show all failures
     if verbose or not result.success:
@@ -153,12 +163,25 @@ def format_summary(results: list[VerificationResult]) -> str:
         Formatted summary string.
     """
     total = len(results)
-    passed = sum(1 for r in results if r.success)
-    failed = total - passed
+    outcomes = [outcome_of(r) for r in results]
+    passed = outcomes.count(Outcome.PASSED)
+    failed = outcomes.count(Outcome.FAILED)
+    unverified = [r.spec_name for r, o in zip(results, outcomes) if o is Outcome.NOT_VERIFIED]
+    gaps = sum(len(r.not_assessed) for r in results)
 
     lines = []
     lines.append("=" * 60)
     lines.append(f"Verification Summary: {passed}/{total} specs passed")
+    if unverified:
+        lines.append("")
+        lines.append("Not verified (no check ran):")
+        lines.extend(f"  - {name}" for name in unverified)
+    if gaps:
+        lines.append("")
+        noun = "item" if gaps == 1 else "items"
+        lines.append(
+            f"Not assessed: {gaps} {noun} across all specs were asked for but never checked"
+        )
 
     if failed > 0:
         lines.append("")

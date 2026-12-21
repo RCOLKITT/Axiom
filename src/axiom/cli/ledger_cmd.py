@@ -60,6 +60,8 @@ def show(spec_name: str | None, limit: int) -> None:
 
     for entry in reversed(entries[-limit:]):
         status = "✓" if entry.success else "✗"
+        if entry.nothing_verified:
+            status = "⊘"
         click.echo(f"{status} #{entry.index} {entry.spec_name}  {entry.timestamp}")
         click.echo(f"    examples:   {_format_counts(entry.examples)}")
         click.echo(f"    invariants: {_format_counts(entry.invariants)}")
@@ -89,6 +91,10 @@ def show(spec_name: str | None, limit: int) -> None:
                 f"    constitution: {pluralize(entry.constitution_violations, 'rule')} broken"
                 + ("; the code was not run" if entry.code_not_run else "")
             )
+        if entry.nothing_verified:
+            click.echo("    not verified: no check ran")
+        if entry.not_assessed:
+            click.echo(f"    not assessed: {entry.not_assessed} asked for but never checked")
         if entry.gate:
             click.echo(
                 f"    quality gate: {entry.gate.tolerated} tolerated, "

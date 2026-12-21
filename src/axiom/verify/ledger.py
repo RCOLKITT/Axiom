@@ -24,6 +24,7 @@ from axiom._generated import hash_content
 from axiom.errors import AxiomError
 from axiom.gate import final_decision
 from axiom.spec.models import Spec
+from axiom.verify.coverage import checks_run
 from axiom.verify.models import CheckStatus, VerificationResult
 
 if TYPE_CHECKING:
@@ -131,6 +132,8 @@ class LedgerEntry(BaseModel):
         constitution_violations: How many constitution rules were broken, absent if none.
         gate: Findings the quality gate tolerated or exempted, absent if there were none.
         code_not_run: True when a constitution rule kept the code from being executed.
+        not_assessed: How many checks or rules were asked for but never ran, absent if none.
+        nothing_verified: True when the entry succeeded only because no check ran.
             When present, the code was not run.
         prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
         entry_hash: SHA-256 of every other field in this entry.
@@ -154,6 +157,8 @@ class LedgerEntry(BaseModel):
     constitution_violations: int | None = None
     gate: GateCounts | None = None
     code_not_run: bool | None = None
+    not_assessed: int | None = None
+    nothing_verified: bool | None = None
     prev_hash: str
     entry_hash: str
 
@@ -370,6 +375,15 @@ def record_verification(
         payload["constitution_violations"] = len(result.constitution_violations)
     if not result.code_was_run:
         payload["code_not_run"] = True
+    if result.not_assessed:
+        payload["not_assessed"] = len(result.not_assessed)
+    if (
+        payload["success"]
+        and not checks_run(result)
+        and adversarial is None
+        and cross_vendor is None
+    ):
+        payload["nothing_verified"] = True
     if decision.tolerated or decision.exempted:
         payload["gate"] = GateCounts(
             tolerated=len(decision.tolerated), exempted=len(decision.exempted)
