@@ -588,6 +588,20 @@ class TestReviewFindings:
         assert "'free' has no type hint for: cls, self" in violations[0]
         assert "'static' has no type hint for: self" in violations[1]
 
+    def test_a_static_method_is_recognised_under_any_spelling(self) -> None:
+        code = (
+            "import builtins\n"
+            "from builtins import staticmethod as sm\n"
+            "class C:\n"
+            "    @builtins.staticmethod\n    def qualified(self) -> int:\n        return 1\n"
+            "    @sm\n    def aliased(self) -> int:\n        return 1\n"
+        )
+        violations = _python(GenerationRules(require_type_hints=True), code)
+
+        assert len(violations) == 2
+        assert "'qualified' has no type hint for: self" in violations[0]
+        assert "'aliased' has no type hint for: self" in violations[1]
+
     def test_banned_text_can_span_lines(self) -> None:
         rules = GenerationRules(banned_patterns=["TODO\n", "a = 1\nb = 2"])
         violations = _python(rules, "x = 0\n# TODO\na = 1\nb = 2\n")

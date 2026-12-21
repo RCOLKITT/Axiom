@@ -379,18 +379,38 @@ def _check_imports(tree: ast.AST, banned_imports: list[str]) -> list[str]:
     return violations
 
 
-def _receiver(method: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.arg | None:
+def _is_staticmethod(decorator: ast.expr, aliases: dict[str, set[str]]) -> bool:
+    """Tell whether a decorator is `staticmethod` under any spelling.
+
+    Args:
+        decorator: One entry of a function's decorator list.
+        aliases: Imported names and what they stand for, from `_import_aliases`.
+
+    Returns:
+        True for `@staticmethod`, a qualified form such as
+        `@builtins.staticmethod`, or a name imported from it.
+    """
+    name = _dotted_name(decorator)
+    if name is None:
+        return False
+    meanings = {name, *aliases.get(name, set())}
+    return any(meaning.split(".")[-1] == "staticmethod" for meaning in meanings)
+
+
+def _receiver(
+    method: ast.FunctionDef | ast.AsyncFunctionDef, aliases: dict[str, set[str]]
+) -> ast.arg | None:
     """Find a method's implicit first parameter, which needs no type hint.
 
     Args:
         method: A function defined directly in a class body.
+        aliases: Imported names and what they stand for, from `_import_aliases`.
 
     Returns:
         The `self` or `cls` parameter, or None for a static method or a method
         with no positional parameters.
     """
-    decorators = {_dotted_name(decorator) for decorator in method.decorator_list}
-    if "staticmethod" in decorators:
+    if any(_is_staticmethod(decorator, aliases) for decorator in method.decorator_list):
         return None
     positional = [*method.args.posonlyargs, *method.args.args]
     return positional[0] if positional else None
@@ -407,6 +427,7 @@ def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
         One message per broken rule.
     """
     violations = []
+    aliases = _import_aliases(tree)
     methods = {
         id(member)
         for owner in ast.walk(tree)
@@ -428,7 +449,7 @@ def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
             arguments = node.args
             params = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
             params += [extra for extra in (arguments.vararg, arguments.kwarg) if extra]
-            receiver = _receiver(node) if id(node) in methods else None
+            receiver = _receiver(node, aliases) if id(node) in methods else None
             missing = [
                 param.arg for param in params if param.annotation is None and param is not receiver
             ]
