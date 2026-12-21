@@ -16,6 +16,35 @@ from axiom.constitution import (
 )
 from axiom.errors import AxiomError
 from axiom.spec import parse_spec_file
+from axiom.spec.models import Spec
+
+
+def _generated_artifacts(
+    spec_file: Path, spec: Spec, generated_dir: Path
+) -> list[tuple[Path, str]]:
+    """Find every generated file for a spec, with the target it was built for.
+
+    'axiom build' writes generated/<name>.py. 'axiom build-all' writes one file
+    per target under generated/<language>/, named after the spec file.
+
+    Args:
+        spec_file: Path to the spec file.
+        spec: The parsed spec.
+        generated_dir: The project's generated code directory.
+
+    Returns:
+        (path, target) for each generated file that exists.
+    """
+    artifacts: list[tuple[Path, str]] = []
+    direct = generated_dir / f"{spec.metadata.name}.py"
+    if direct.is_file():
+        artifacts.append((direct, spec.metadata.target or "python:function"))
+    if generated_dir.is_dir():
+        for language_dir in sorted(path for path in generated_dir.iterdir() if path.is_dir()):
+            for candidate in sorted(language_dir.glob(f"{spec_file.stem}.*")):
+                if candidate.is_file():
+                    artifacts.append((candidate, f"{language_dir.name}:function"))
+    return artifacts
 
 
 @click.group()
@@ -65,19 +94,14 @@ def check(spec_path: str | None) -> None:
             spec = parse_spec_file(spec_file)
             violations = check_spec(rules, spec)
             notes: list[str] = []
-            code_path = settings.get_generated_dir() / f"{spec.metadata.name}.py"
-            if code_path.exists():
-                report = check_code(
-                    rules,
-                    code_path.read_text(encoding="utf-8"),
-                    spec.metadata.target or "python:function",
-                )
-                violations += report.violations
+            artifacts = _generated_artifacts(spec_file, spec, settings.get_generated_dir())
+            for code_path, target in artifacts:
+                report = check_code(rules, code_path.read_text(encoding="utf-8"), target)
+                shown = code_path.relative_to(settings.get_generated_dir())
+                violations += [f"{shown}: {violation}" for violation in report.violations]
                 if report.not_assessed:
-                    notes.append(
-                        f"not assessed for {spec.metadata.target}: {', '.join(report.not_assessed)}"
-                    )
-            else:
+                    notes.append(f"{shown}: not assessed: {', '.join(report.not_assessed)}")
+            if not artifacts:
                 notes.append("no generated code yet; only the spec's rules were checked")
 
             click.echo(f"{'✗' if violations else '✓'} {spec.spec_name}")

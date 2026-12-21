@@ -548,3 +548,152 @@ class TestConstitutionCommand:
 
         assert result.exit_code == 0, result.output
         assert "no generated code yet" in result.output
+
+
+class TestReviewFindings:
+    """One test per gap a review of the first version found."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "generation:\n  banned_calls: [eval]\n  banned_calls: []\n",
+            "generation:\n  banned_calls: [eval]\ngeneration: {}\n",
+            "generation:\n  banned_patterns: ['']\n",
+        ],
+    )
+    def test_repeated_keys_and_empty_entries_are_errors(self, tmp_path: Path, text: str) -> None:
+        with pytest.raises(ConfigError, match="constitution"):
+            load_constitution(_write_constitution(tmp_path, text))
+
+    def test_an_import_in_another_scope_cannot_hide_a_banned_call(self) -> None:
+        code = (
+            "import os as api\n\n"
+            "def helper():\n    import math as api\n\n"
+            "api.system('echo example')\n"
+        )
+        violations = _python(GenerationRules(banned_calls=["os.system"]), code)
+        assert violations == ["line 6: call to banned function 'os.system'"]
+
+    def test_only_a_methods_receiver_is_exempt_from_type_hints(self) -> None:
+        code = (
+            "def free(value: int, *, cls=None, self=None) -> int:\n    return value\n"
+            "class C:\n"
+            "    def method(self, x: int) -> int:\n        return x\n"
+            "    @classmethod\n    def make(cls) -> int:\n        return 1\n"
+            "    @staticmethod\n    def static(self) -> int:\n        return 1\n"
+        )
+        violations = _python(GenerationRules(require_type_hints=True), code)
+
+        assert len(violations) == 2
+        assert "'free' has no type hint for: cls, self" in violations[0]
+        assert "'static' has no type hint for: self" in violations[1]
+
+    def test_banned_text_can_span_lines(self) -> None:
+        rules = GenerationRules(banned_patterns=["TODO\n", "a = 1\nb = 2"])
+        violations = _python(rules, "x = 0\n# TODO\na = 1\nb = 2\n")
+        assert [v.split(":")[0] for v in violations] == ["line 2", "line 3"]
+
+    def test_sandboxed_verify_checks_the_rules_before_running_anything(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from axiom.cli import verify_cmd
+
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "generated").mkdir()
+        (tmp_path / "specs" / "clamp_percent.axiom").write_text(SPEC_TEXT, encoding="utf-8")
+        (tmp_path / "generated" / "clamp_percent.py").write_text(SIDE_EFFECT_CODE, encoding="utf-8")
+        _write_constitution(tmp_path, "generation:\n  banned_calls: [os.system]\n")
+        monkeypatch.chdir(tmp_path)
+        executed: list[str] = []
+
+        class FakeSandbox:
+            def execute_verification(self, **kwargs: Any) -> None:
+                executed.append(kwargs["spec_name"])
+                raise AssertionError("forbidden code reached the sandbox")
+
+        monkeypatch.setattr(verify_cmd, "create_sandbox", lambda config: FakeSandbox())
+
+        result = CliRunner().invoke(cli, ["verify", "specs/clamp_percent.axiom", "--sandboxed"])
+
+        assert result.exit_code != 0
+        assert "breaks the constitution; the code was not run" in result.output
+        assert executed == []
+
+    def test_forbidden_code_is_not_cached_by_a_no_verify_build(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        project = _Project(tmp_path, monkeypatch, SIDE_EFFECT_CODE)
+        project.responses.append(GOOD_CODE)
+        _write_constitution(tmp_path, "generation:\n  banned_calls: [os.system]\n")
+
+        first = project.build("--no-verify")
+        second = project.build("--no-verify")
+
+        assert first.exit_code != 0
+        assert second.exit_code == 0, second.output
+        assert len(project.prompts) == 2
+        assert "os.system" not in project.output.read_text(encoding="utf-8")
+
+    def test_cached_code_that_breaks_a_new_rule_is_regenerated(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        project = _Project(tmp_path, monkeypatch, SIDE_EFFECT_CODE)
+        project.responses.append(GOOD_CODE)
+        first = project.build("--no-verify")
+        _write_constitution(tmp_path, "generation:\n  banned_imports: [os]\n")
+
+        second = project.build("--no-verify")
+
+        assert first.exit_code == 0, first.output
+        assert second.exit_code == 0, second.output
+        assert "cached code breaks the constitution" in second.output
+        assert len(project.prompts) == 2
+        assert "import os" not in project.output.read_text(encoding="utf-8")
+
+    def test_ledger_hash_is_the_constitution_that_was_checked(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, spec: Spec
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        path = _write_constitution(tmp_path, "generation:\n  require_type_hints: true\n")
+        checked_against = constitution_hash(path)
+
+        result = verify_spec(spec, GOOD_CODE, Settings())
+        _write_constitution(tmp_path, "generation:\n  require_docstrings: true\n")
+
+        assert result.constitution_hash == checked_against
+        assert constitution_hash(path) != checked_against
+
+    def test_check_finds_what_build_all_wrote(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        (tmp_path / "specs").mkdir()
+        (tmp_path / "generated" / "python").mkdir(parents=True)
+        (tmp_path / "generated" / "typescript").mkdir()
+        (tmp_path / "specs" / "clamp_percent.axiom").write_text(SPEC_TEXT, encoding="utf-8")
+        (tmp_path / "generated" / "python" / "clamp_percent.py").write_text(
+            SIDE_EFFECT_CODE, encoding="utf-8"
+        )
+        (tmp_path / "generated" / "typescript" / "clamp_percent.ts").write_text(
+            "export const x = 1;\n", encoding="utf-8"
+        )
+        _write_constitution(tmp_path, "generation:\n  banned_calls: [os.system]\n")
+        monkeypatch.chdir(tmp_path)
+
+        result = CliRunner().invoke(cli, ["constitution", "check"])
+
+        assert result.exit_code != 0
+        assert "python/clamp_percent.py: line 5: call to banned function" in result.output
+        assert "typescript/clamp_percent.ts: not assessed: banned_calls" in result.output
+        assert "no generated code yet" not in result.output
+
+    def test_build_all_refuses_a_spec_before_calling_the_model(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        project = _Project(tmp_path, monkeypatch, GOOD_CODE)
+        _write_constitution(tmp_path, "spec:\n  min_examples: 5\n")
+
+        result = CliRunner().invoke(cli, ["build-all", "specs", "--targets", "python:function"])
+
+        assert "requires at least 5" in result.output
+        assert project.prompts == []
+        assert not (tmp_path / "generated" / "python" / "clamp_percent.py").exists()

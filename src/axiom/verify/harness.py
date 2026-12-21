@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING
 
 import structlog
 
-from axiom.constitution import check_code, check_spec, load_constitution
+from axiom.constitution import (
+    check_code,
+    check_spec,
+    load_constitution,
+    load_constitution_snapshot,
+)
 from axiom.errors import ConstitutionError
 from axiom.spec.models import Spec
 from axiom.spec.parser import parse_spec_file
@@ -40,9 +45,29 @@ def constitution_violations(spec: Spec, code: str | None, settings: Settings) ->
     Raises:
         ConfigError: If the constitution file is not valid.
     """
-    constitution = load_constitution(settings.get_constitution_path())
+    return _check_constitution(spec, code, settings)[0]
+
+
+def _check_constitution(
+    spec: Spec, code: str | None, settings: Settings
+) -> tuple[list[str], str | None]:
+    """Check a spec and optionally its code, returning the hash of the rules applied.
+
+    Args:
+        spec: The parsed spec.
+        code: The generated code, or None to check the spec's own rules only.
+        settings: Axiom settings.
+
+    Returns:
+        The broken rules, and the SHA-256 of the constitution file that was read,
+        or None when there is no constitution.
+
+    Raises:
+        ConfigError: If the constitution file is not valid.
+    """
+    constitution, digest = load_constitution_snapshot(settings.get_constitution_path())
     if constitution is None:
-        return []
+        return [], None
     violations = check_spec(constitution, spec)
     if code is not None:
         report = check_code(constitution, code, spec.metadata.target or "python:function")
@@ -54,7 +79,37 @@ def constitution_violations(spec: Spec, code: str | None, settings: Settings) ->
                 target=spec.metadata.target,
                 rules=report.not_assessed,
             )
-    return violations
+    return violations, digest
+
+
+def cached_code_allowed(spec: Spec, code: str, settings: Settings) -> bool:
+    """Decide whether cached code may be reused under the current constitution.
+
+    Build commands treat cached code that breaks a rule as a cache miss, so a
+    rule added after the code was cached leads to regeneration.
+
+    Args:
+        spec: The parsed spec.
+        code: The cached code.
+        settings: Axiom settings.
+
+    Returns:
+        False if the cached code breaks a code rule.
+
+    Raises:
+        ConfigError: If the constitution file is not valid.
+    """
+    constitution = load_constitution(settings.get_constitution_path())
+    if constitution is None:
+        return True
+    report = check_code(constitution, code, spec.metadata.target or "python:function")
+    if report.violations:
+        logger.info(
+            "Cached code breaks the constitution; not reusing it",
+            spec=spec.spec_name,
+            violations=report.violations,
+        )
+    return not report.violations
 
 
 def enforce_constitution(spec: Spec, settings: Settings, code: str | None = None) -> None:
@@ -108,7 +163,7 @@ def verify_spec(
 
     # Code that breaks the constitution is not run: a rule may be there to keep
     # exactly that code from executing.
-    violations = constitution_violations(spec, code, settings)
+    violations, rules_hash = _check_constitution(spec, code, settings)
     if violations:
         logger.info(
             "Constitution violated; code not run", spec=spec.spec_name, violations=len(violations)
@@ -118,6 +173,7 @@ def verify_spec(
             success=False,
             duration_ms=int((time.time() - start_time) * 1000),
             constitution_violations=violations,
+            constitution_hash=rules_hash,
         )
 
     example_results = []
@@ -185,6 +241,7 @@ def verify_spec(
         invariant_results=invariant_results,
         performance_results=performance_results,
         duration_ms=duration_ms,
+        constitution_hash=rules_hash,
     )
 
     logger.info(

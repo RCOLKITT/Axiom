@@ -101,6 +101,8 @@ class VerificationResult:
         error: Global error message if verification couldn't complete.
         constitution_violations: Constitution rules the spec or code breaks. When
             there are any, the code was not run.
+        constitution_hash: SHA-256 of the constitution file the checks were made
+            against, or None when there was no constitution.
     """
 
     spec_name: str
@@ -111,6 +113,7 @@ class VerificationResult:
     duration_ms: int = 0
     error: str | None = None
     constitution_violations: list[str] = field(default_factory=list)
+    constitution_hash: str | None = None
 
     @property
     def examples_passed(self) -> int:

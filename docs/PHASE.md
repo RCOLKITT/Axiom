@@ -11,17 +11,19 @@
   - Code rules: `banned_calls`, `banned_imports`, `banned_patterns`, `require_type_hints`, `require_docstrings`, `max_function_length`
   - Spec rules: `min_examples`, `require_invariants`, `min_completeness_score`
   - Rules are checked by reading the code's syntax tree; no model is involved
-  - Unknown keys and invalid values are an error, so a misspelt rule cannot silently do nothing
+  - Unknown keys, repeated keys and invalid values are an error, so a misspelt rule cannot silently do nothing
 - Code that breaks a rule fails verification and is not run
-- `axiom build`, `axiom build-all` and `axiom watch` refuse to write code that breaks a rule, with or without `--no-verify`; a spec that breaks a spec rule is refused before any model is called
-- The rules are added to the generation prompt, and violations feed the retry loop
+- `axiom build`, `axiom build-all` and `axiom watch` refuse to write or cache code that breaks a rule, with or without `--no-verify`; a spec that breaks a spec rule is refused before any model is called
+- The rules are added to the generation prompt; with verification on, violations feed the retry loop (with `--no-verify`, and in `build-all`, the build fails without retrying)
+- `axiom verify --sandboxed` checks the rules before the sandbox runs anything
 - The ledger records the hash of the constitution in force and how many rules were broken
 - `axiom constitution init` writes a starter file; `axiom constitution check` checks specs and existing generated code without building or running anything
 
 **Known limits:**
 - A policy check, not a sandbox: code can reach a banned function in ways a syntax check does not see, such as `getattr(module, name)`
 - For TypeScript targets only `banned_patterns` is checked; the other code rules are logged as not assessed
-- Cached code that breaks a newly added rule fails the build; rebuild with `--force`
+- Cached code that breaks a newly added rule is not reused; the code is generated again
+- Import scopes are not tracked, so a name imported with two meanings in one file is checked against both
 - No exemptions for individual specs yet
 - `axiom quickstart` does not consult a constitution
 

@@ -463,13 +463,15 @@ spec:
 
 - With no file there are no rules. Every rule is off unless set.
 - Code that breaks a rule fails `axiom verify` and is not run.
-- `axiom build`, `axiom build-all` and `axiom watch` will not write code that breaks a rule, including with `--no-verify` and for code reused from the cache. If cached code breaks a new rule, rebuild with `--force`.
+- `axiom build`, `axiom build-all` and `axiom watch` will not write or cache code that breaks a rule, including with `--no-verify`. Cached code that breaks a rule is not reused; the code is generated again.
+- `axiom verify --sandboxed` checks the rules before the sandbox runs anything.
 - A spec that breaks a spec rule is refused before any model is called.
-- The rules are given to the model that writes the code, and a violation is fed back into the retry loop.
-- A misspelt or invalid rule is an error; it is never ignored.
+- The rules are given to the model that writes the code. When verification is on, a violation is fed back into the retry loop; with `--no-verify`, and in `build-all`, there is no retry and the build fails.
+- A misspelt, repeated or invalid rule is an error; it is never ignored.
 - The ledger records the hash of the constitution that was in force.
-- `axiom constitution check` reads code and does not run it.
-- The rules are checked on the Python syntax tree. For TypeScript targets only `banned_patterns` is checked.
+- `axiom constitution check` reads code and does not run it. It covers `generated/<name>.py` and the per-target files `build-all` writes under `generated/<language>/`.
+- The rules are checked on the Python syntax tree. For other targets only `banned_patterns` is checked.
+- Import scopes are not tracked: if a name is imported with two meanings in one file, a call through it is checked against both.
 - This is a policy check and not a sandbox: code can reach a banned function indirectly, for example through `getattr`.
 
 ### `axiom ledger`

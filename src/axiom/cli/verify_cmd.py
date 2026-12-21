@@ -10,7 +10,6 @@ import structlog
 
 from axiom._generated import pluralize
 from axiom.config import load_settings
-from axiom.constitution import constitution_hash
 from axiom.errors import AxiomError
 from axiom.escape.verifier import HandWrittenVerificationResult, verify_hand_written_interface
 from axiom.sandbox.config import SandboxConfig
@@ -30,7 +29,7 @@ from axiom.verify.cross_vendor import (
     run_cross_vendor_verification,
 )
 from axiom.verify.cross_vendor import failure_summary as cross_vendor_failure_summary
-from axiom.verify.harness import verify_spec
+from axiom.verify.harness import constitution_violations, verify_spec
 from axiom.verify.interactive import (
     analyze_failure,
     format_failure_summary,
@@ -236,7 +235,6 @@ def _record(
             adversarial_error,
             cross_vendor,
             cross_vendor_error,
-            constitution_hash(settings.get_constitution_path()),
         )
 
 
@@ -583,8 +581,17 @@ def _verify_sandboxed(
                 }
             )
 
-        # Run verification in sandbox
+        # The sandbox limits what code can reach, not what it is allowed to contain,
+        # so the constitution is checked first and violating code is not executed.
         click.echo(f"Verifying: {spec_name}")
+        violations = constitution_violations(spec, code_content, settings)
+        if violations:
+            click.echo(f"    ✗ {spec_name} — breaks the constitution; the code was not run")
+            for violation in violations:
+                click.echo(f"        {violation}")
+            failed_specs.append(spec_name)
+            continue
+
         result = sandbox.execute_verification(
             generated_code=code_content,
             spec_name=spec.interface.function_name,

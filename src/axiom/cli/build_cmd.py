@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import click
 import structlog
 
-from axiom.cache import AXIOM_VERSION, CacheStore
+from axiom.cache import AXIOM_VERSION, CacheStatus, CacheStore
 from axiom.codegen.generator import generate_code, generate_with_verification
 from axiom.codegen.post_processor import (
     post_process,
@@ -17,7 +17,6 @@ from axiom.codegen.post_processor import (
     validate_function_exists,
 )
 from axiom.config import load_settings
-from axiom.constitution import constitution_hash
 from axiom.errors import AxiomError, SecurityError
 from axiom.escape.protected_blocks import extract_protected_blocks, inject_protected_blocks
 from axiom.security.provenance import ProvenanceLog, create_provenance_entry
@@ -25,7 +24,7 @@ from axiom.security.scanner import scan_spec_file
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Spec
 from axiom.spec.resolver import CycleError, get_build_order
-from axiom.verify.harness import enforce_constitution, verify_code_string
+from axiom.verify.harness import cached_code_allowed, enforce_constitution, verify_code_string
 
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
@@ -437,7 +436,7 @@ def _build_spec_with_deps(
 
     # Check cache first (unless forcing)
     if cache_store and not force:
-        cache_status = cache_store.lookup(spec, model, AXIOM_VERSION)
+        cache_status = _usable_cache(cache_store.lookup(spec, model, AXIOM_VERSION), spec, settings)
 
         if cache_status.hit and cache_status.entry:
             # Cache hit - use cached code
@@ -588,6 +587,9 @@ def _build_spec_with_deps(
         validate_fastapi_router(code, spec.function_name, spec.spec_name)
     else:
         validate_function_exists(code, spec.function_name, spec.spec_name)
+
+    # Code the constitution forbids is refused before it can be cached
+    enforce_constitution(spec, settings, code)
 
     # Store in cache before adding header (header changes with spec path)
     if cache_store:
@@ -764,7 +766,9 @@ def _build_single_spec(
     # Step 4: Check cache (unless forcing)
     if cache_store and not force:
         click.echo("  → Checking cache...", nl=False)
-        cache_status = cache_store.lookup(spec, effective_model, AXIOM_VERSION)
+        cache_status = _usable_cache(
+            cache_store.lookup(spec, effective_model, AXIOM_VERSION), spec, settings
+        )
 
         if cache_status.hit and cache_status.entry:
             # Cache hit - use cached code
@@ -887,7 +891,7 @@ def _build_single_spec(
                     )
                     provenance_log.log(entry)
         else:
-            click.echo(" MISS")
+            click.echo(f" MISS ({cache_status.reason})" if cache_status.reason else " MISS")
 
             # Log cache miss
             if provenance_log:
@@ -951,6 +955,9 @@ def _build_single_spec(
     else:
         validate_function_exists(code, spec.function_name, spec.spec_name)
 
+    # Code the constitution forbids is refused before it can be cached
+    enforce_constitution(spec, settings, code)
+
     # Step 7: Store in cache
     if cache_store:
         click.echo("  → Caching result...", nl=False)
@@ -992,6 +999,22 @@ def _build_single_spec(
     # Final verification if we didn't verify in the loop
     if verify and not hasattr(result, "_verified"):
         _verify_code(spec, final_code, settings, verbose)
+
+
+def _usable_cache(status: CacheStatus, spec: Spec, settings: Settings) -> CacheStatus:
+    """Turn a cache lookup into a miss when the cached code breaks the constitution.
+
+    Args:
+        status: The cache lookup result.
+        spec: The parsed spec.
+        settings: Axiom settings.
+
+    Returns:
+        The lookup result, or a miss if the cached code may not be reused.
+    """
+    if status.entry and not cached_code_allowed(spec, status.entry.code, settings):
+        return CacheStatus(hit=False, reason="cached code breaks the constitution")
+    return status
 
 
 def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> None:
@@ -1059,7 +1082,6 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
             review_error,
             cross,
             cross_error,
-            constitution_hash(settings.get_constitution_path()),
         )
     print_result(result, verbose=verbose)
     if review:

@@ -17,7 +17,7 @@ from __future__ import annotations
 import ast
 import hashlib
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated, Any
 
 import structlog
 import yaml
@@ -64,6 +64,10 @@ spec:
 """
 
 
+# An empty entry would match everything (text) or nothing (names); either is a mistake.
+_NonEmpty = Annotated[str, Field(min_length=1)]
+
+
 class GenerationRules(BaseModel):
     """Rules for generated code.
 
@@ -78,9 +82,9 @@ class GenerationRules(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    banned_calls: list[str] = Field(default_factory=list)
-    banned_imports: list[str] = Field(default_factory=list)
-    banned_patterns: list[str] = Field(default_factory=list)
+    banned_calls: list[_NonEmpty] = Field(default_factory=list)
+    banned_imports: list[_NonEmpty] = Field(default_factory=list)
+    banned_patterns: list[_NonEmpty] = Field(default_factory=list)
     require_type_hints: bool = False
     require_docstrings: bool = False
     max_function_length: int | None = Field(default=None, gt=0)
@@ -143,34 +147,78 @@ class CodeReport(BaseModel):
     not_assessed: list[str] = Field(default_factory=list)
 
 
-def load_constitution(path: Path) -> Constitution | None:
-    """Load a constitution file.
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """A safe YAML loader that refuses a mapping with the same key twice.
 
-    Unknown keys are an error, so a misspelt rule cannot silently do nothing.
+    Plain YAML loading keeps the last value, which would let a repeated key
+    quietly replace a rule with a weaker one.
+    """
+
+
+def _construct_unique_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode) -> dict[Any, Any]:
+    """Build a mapping, raising if a key repeats.
+
+    Args:
+        loader: The YAML loader.
+        node: The mapping node.
+
+    Returns:
+        The mapping.
+
+    Raises:
+        yaml.constructor.ConstructorError: If a key appears more than once.
+    """
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)  # type: ignore[no-untyped-call]
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"the key '{key}' appears more than once", key_node.start_mark
+            )
+        seen.add(key)
+    return loader.construct_mapping(node, deep=True)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
+)
+
+
+def load_constitution_snapshot(path: Path) -> tuple[Constitution | None, str | None]:
+    """Load a constitution file together with the hash of exactly what was loaded.
+
+    The file is read once, so the hash always names the rules that were applied
+    even if the file changes afterwards.
+
+    Unknown keys, repeated keys and invalid values are errors, so a rule cannot
+    silently do nothing.
 
     Args:
         path: Path to the constitution file.
 
     Returns:
-        The constitution, or None if the file does not exist.
+        The constitution and the SHA-256 of the file's bytes, or (None, None) if
+        the file does not exist.
 
     Raises:
         ConfigError: If the file cannot be read or is not a valid constitution.
     """
     if not path.exists():
-        return None
+        return None, None
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as e:
+        content = path.read_bytes()
+        raw = yaml.load(content.decode("utf-8"), Loader=_UniqueKeyLoader)  # noqa: S506
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
         raise ConfigError(
             f"The constitution could not be read: {e}. Fix the YAML, or run "
             "'axiom constitution init --force' to start from the template.",
             config_file=str(path),
         ) from e
+    digest = hashlib.sha256(content).hexdigest()
     if raw is None:
-        return Constitution()
+        return Constitution(), digest
     try:
-        return Constitution.model_validate(raw)
+        return Constitution.model_validate(raw), digest
     except ValidationError as e:
         problems = "; ".join(
             f"{'.'.join(str(part) for part in error['loc']) or 'file'}: {error['msg']}"
@@ -182,8 +230,23 @@ def load_constitution(path: Path) -> Constitution | None:
         ) from e
 
 
+def load_constitution(path: Path) -> Constitution | None:
+    """Load a constitution file.
+
+    Args:
+        path: Path to the constitution file.
+
+    Returns:
+        The constitution, or None if the file does not exist.
+
+    Raises:
+        ConfigError: If the file cannot be read or is not a valid constitution.
+    """
+    return load_constitution_snapshot(path)[0]
+
+
 def constitution_hash(path: Path) -> str | None:
-    """Hash the constitution file, to record which rules were in force.
+    """Hash the constitution file.
 
     Args:
         path: Path to the constitution file.
@@ -215,28 +278,34 @@ def _dotted_name(node: ast.expr) -> str | None:
     return ".".join(reversed(parts))
 
 
-def _import_aliases(tree: ast.AST) -> dict[str, str]:
-    """Map each imported local name to the full name it stands for.
+def _import_aliases(tree: ast.AST) -> dict[str, set[str]]:
+    """Map each imported local name to every full name it stands for in the file.
+
+    A name can be imported more than once, in different scopes, with different
+    meanings. Scopes are not tracked: a call through the name is checked against
+    all of its meanings, so an import elsewhere in the file cannot hide a banned
+    call. The cost is that such a file can be flagged when the call is innocent.
 
     Args:
         tree: The parsed module.
 
     Returns:
-        For `import os as o`, {"o": "os"}; for `from os import system as s`,
-        {"s": "os.system"}.
+        For `import os as o`, {"o": {"os"}}; for `from os import system as s`,
+        {"s": {"os.system"}}.
     """
-    aliases: dict[str, str] = {}
+    aliases: dict[str, set[str]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.asname:
-                    aliases[alias.asname] = alias.name
+                    aliases.setdefault(alias.asname, set()).add(alias.name)
                 else:
                     root = alias.name.split(".")[0]
-                    aliases[root] = root
+                    aliases.setdefault(root, set()).add(root)
         elif isinstance(node, ast.ImportFrom) and node.module:
             for alias in node.names:
-                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+                local = alias.asname or alias.name
+                aliases.setdefault(local, set()).add(f"{node.module}.{alias.name}")
     return aliases
 
 
@@ -275,9 +344,11 @@ def _check_calls(tree: ast.AST, banned_calls: list[str]) -> list[str]:
         if written is None:
             continue
         root, _, rest = written.partition(".")
-        resolved = aliases.get(root, root) + (f".{rest}" if rest else "")
+        candidates = {written} | {
+            meaning + (f".{rest}" if rest else "") for meaning in aliases.get(root, ())
+        }
         for banned in banned_calls:
-            if _matches_banned(resolved, banned) or _matches_banned(written, banned):
+            if any(_matches_banned(candidate, banned) for candidate in candidates):
                 violations.append(f"line {node.lineno}: call to banned function '{banned}'")
                 break
     return violations
@@ -308,6 +379,23 @@ def _check_imports(tree: ast.AST, banned_imports: list[str]) -> list[str]:
     return violations
 
 
+def _receiver(method: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.arg | None:
+    """Find a method's implicit first parameter, which needs no type hint.
+
+    Args:
+        method: A function defined directly in a class body.
+
+    Returns:
+        The `self` or `cls` parameter, or None for a static method or a method
+        with no positional parameters.
+    """
+    decorators = {_dotted_name(decorator) for decorator in method.decorator_list}
+    if "staticmethod" in decorators:
+        return None
+    positional = [*method.args.posonlyargs, *method.args.args]
+    return positional[0] if positional else None
+
+
 def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
     """Check type hints, docstrings and length for every function and class.
 
@@ -319,6 +407,13 @@ def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
         One message per broken rule.
     """
     violations = []
+    methods = {
+        id(member)
+        for owner in ast.walk(tree)
+        if isinstance(owner, ast.ClassDef)
+        for member in owner.body
+        if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
             if rules.require_docstrings and not node.name.startswith("_"):
@@ -333,10 +428,9 @@ def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
             arguments = node.args
             params = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
             params += [extra for extra in (arguments.vararg, arguments.kwarg) if extra]
+            receiver = _receiver(node) if id(node) in methods else None
             missing = [
-                param.arg
-                for param in params
-                if param.annotation is None and param.arg not in ("self", "cls")
+                param.arg for param in params if param.annotation is None and param is not receiver
             ]
             if missing:
                 violations.append(f"{label} has no type hint for: {', '.join(missing)}")
@@ -369,10 +463,10 @@ def check_code(constitution: Constitution, code: str, target: str) -> CodeReport
     report = CodeReport()
 
     for pattern in rules.banned_patterns:
-        for number, line in enumerate(code.splitlines(), start=1):
-            if pattern in line:
-                report.violations.append(f"line {number}: banned text '{pattern}'")
-                break
+        position = code.find(pattern)
+        if position != -1:
+            line = code.count("\n", 0, position) + 1
+            report.violations.append(f"line {line}: banned text {pattern!r}")
 
     tree_rules = rules.needs_syntax_tree()
     if not tree_rules:

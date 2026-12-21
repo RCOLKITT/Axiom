@@ -285,7 +285,6 @@ def record_verification(
     adversarial_error: str | None = None,
     cross_vendor: CrossVendorResult | None = None,
     cross_vendor_error: str | None = None,
-    constitution_hash: str | None = None,
 ) -> LedgerEntry:
     """Append a verification result to the ledger.
 
@@ -299,7 +298,6 @@ def record_verification(
         cross_vendor: The cross-vendor verification outcome, if one ran.
         cross_vendor_error: Why a requested cross-vendor verification did not run.
             Marks the entry as failed.
-        constitution_hash: SHA-256 of the constitution file in force, if there was one.
 
     Returns:
         The entry that was appended.
@@ -350,8 +348,8 @@ def record_verification(
             invalid=adversarial.invalid,
             incomplete=len(adversarial.incomplete) or None,
         ).model_dump(exclude_none=True)
-    if constitution_hash:
-        payload["constitution_hash"] = constitution_hash
+    if result.constitution_hash:
+        payload["constitution_hash"] = result.constitution_hash
     if result.constitution_violations:
         payload["constitution_violations"] = len(result.constitution_violations)
     if cross_vendor_error:

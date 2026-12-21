@@ -21,7 +21,7 @@ from axiom.config import load_settings
 from axiom.security.scanner import scan_spec_file
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Metadata, Spec
-from axiom.verify.harness import enforce_constitution
+from axiom.verify.harness import cached_code_allowed, enforce_constitution
 
 if TYPE_CHECKING:
     pass
@@ -144,12 +144,20 @@ def build_all(
                 target_dir.mkdir(parents=True, exist_ok=True)
                 output_path = target_dir / _get_output_filename(spec_name, target)
 
+                # A spec that breaks the constitution is refused before any model call
+                enforce_constitution(variant_spec, settings)
+
                 # Check cache
                 cache_store = CacheStore(settings.get_cache_dir())
                 model = settings.get_model_for_target(target)
                 cache_status = cache_store.lookup(variant_spec, model, AXIOM_VERSION)
 
-                if cache_status.hit and cache_status.entry and not force:
+                if (
+                    cache_status.hit
+                    and cache_status.entry
+                    and not force
+                    and cached_code_allowed(variant_spec, cache_status.entry.code, settings)
+                ):
                     code = cache_status.entry.code
                     click.echo(f"  → {target}: cache hit")
                 else:
@@ -160,6 +168,9 @@ def build_all(
 
                     # Post-process
                     code = post_process(result.code, spec_name)
+
+                    # Code the constitution forbids is refused before it can be cached
+                    enforce_constitution(variant_spec, settings, code)
 
                     # Cache
                     cache_store.put(variant_spec, model, code, AXIOM_VERSION)
