@@ -462,7 +462,7 @@ spec:
 ```
 
 - With no file there are no rules. Every rule is off unless set.
-- Code that breaks a rule fails `axiom verify` and is not run.
+- Code that breaks a rule fails `axiom verify`. Code that breaks `banned_calls`, `banned_imports` or `banned_patterns` is also not run; code that breaks only the other rules is run, so the report covers every check.
 - `axiom build`, `axiom build-all` and `axiom watch` will not write or cache code that breaks a rule, including with `--no-verify`. Cached code that breaks a rule is not reused; the code is generated again.
 - `axiom verify --sandboxed` checks the rules before the sandbox runs anything.
 - A spec that breaks a spec rule is refused before any model is called.
@@ -473,6 +473,40 @@ spec:
 - The rules are checked on the Python syntax tree. For other targets only `banned_patterns` is checked.
 - Import scopes are not tracked: if a name is imported with two meanings in one file, a call through it is checked against both.
 - This is a policy check and not a sandbox: code can reach a banned function indirectly, for example through `getattr`.
+
+#### Quality gate and exemptions
+
+Every problem verification can report has a severity. The same file says how many of each a spec may have and still pass, and which specs may break a rule for a limited time.
+
+| Severity | Findings |
+|----------|----------|
+| critical | An example fails or does not run, verification cannot complete, the code is not valid, or `banned_calls`, `banned_imports` or `banned_patterns` is broken |
+| high | An invariant fails, or the adversarial review breaks one |
+| medium | A cross-vendor test disagrees, a performance limit is missed, `require_type_hints` is broken, or a rule under `spec` is not met |
+| low | `require_docstrings` or `max_function_length` is broken |
+
+```yaml
+gate:
+  max_high: 0      # findings of each severity a spec may have and still pass
+  max_medium: 0
+  max_low: 0
+
+exemptions:
+  - spec: parse_config             # the spec's name
+    rule: max_function_length      # a rule above, or: examples, invariants,
+                                   # adversarial, cross_vendor, performance
+    reason: One long match statement; splitting it is planned
+    expires: 2027-03-31            # the last day it applies
+```
+
+- With no `gate` section every allowance is 0, so any finding fails the spec, as before.
+- Critical findings have no allowance. They can only be exempted.
+- An allowance covers a severity as a whole: with `max_low: 2`, three low findings fail the spec and all three are reported.
+- An exemption needs a reason and an expiry date. After that date the finding counts again and its message says the exemption expired.
+- An exemption for `banned_calls`, `banned_imports` or `banned_patterns` lets that spec's code run.
+- Exempted findings do not use up an allowance.
+- Allowances and exemptions apply everywhere the rules do: `axiom verify`, the build commands with or without `--no-verify`, and `axiom constitution check`.
+- A pass with tolerated or exempted findings always lists them under "Quality gate", and the ledger records how many there were.
 
 ### `axiom ledger`
 

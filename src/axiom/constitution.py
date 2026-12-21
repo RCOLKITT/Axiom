@@ -24,6 +24,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from axiom.errors import ConfigError
+from axiom.gate import Exemption, Finding, GateRules
 
 if TYPE_CHECKING:
     from axiom.spec.models import Spec
@@ -61,6 +62,26 @@ spec:
   require_invariants: false
   # Lowest completeness score allowed, 0.0 to 1.0 (see 'axiom score'). Leave out for no limit.
   # min_completeness_score: 0.6
+
+# The quality gate. Every problem has a severity:
+#   critical  an example fails, or a banned call, import or text is used
+#   high      an invariant fails, or the adversarial review breaks one
+#   medium    an independent test disagrees, a performance limit is missed, a type
+#             hint is missing, or the spec falls short of a rule under 'spec'
+#   low       a docstring is missing or a function is too long
+# These say how many of each a spec may have and still pass. Critical always fails.
+gate:
+  max_high: 0
+  max_medium: 0
+  max_low: 0
+
+# One spec may break one rule until a date. 'rule' is a rule name from this file,
+# or one of: examples, invariants, adversarial, cross_vendor, performance.
+exemptions: []
+#  - spec: parse_config
+#    rule: max_function_length
+#    reason: One long match statement; splitting it is planned
+#    expires: 2027-03-31
 """
 
 
@@ -127,24 +148,33 @@ class Constitution(BaseModel):
     Attributes:
         generation: Rules for generated code.
         spec: Rules for specs.
+        gate: How many findings of each severity a spec may have and still pass.
+        exemptions: Specs allowed to break one rule until a date.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     generation: GenerationRules = Field(default_factory=GenerationRules)
     spec: SpecRules = Field(default_factory=SpecRules)
+    gate: GateRules = Field(default_factory=GateRules)
+    exemptions: list[Exemption] = Field(default_factory=list)
 
 
 class CodeReport(BaseModel):
     """Outcome of checking code against the constitution.
 
     Attributes:
-        violations: Rules the code breaks, one message each.
+        findings: Rules the code breaks, each with the rule's name.
         not_assessed: Rules in force that could not be checked for this target.
     """
 
-    violations: list[str] = Field(default_factory=list)
+    findings: list[Finding] = Field(default_factory=list)
     not_assessed: list[str] = Field(default_factory=list)
+
+    @property
+    def violations(self) -> list[str]:
+        """The broken rules as messages."""
+        return [finding.message for finding in self.findings]
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -416,7 +446,7 @@ def _receiver(
     return positional[0] if positional else None
 
 
-def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
+def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[Finding]:
     """Check type hints, docstrings and length for every function and class.
 
     Args:
@@ -424,9 +454,13 @@ def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
         rules: The generation rules.
 
     Returns:
-        One message per broken rule.
+        One finding per broken rule.
     """
-    violations = []
+    violations: list[Finding] = []
+
+    def report(rule: str, message: str) -> None:
+        violations.append(Finding(rule=rule, message=message))
+
     aliases = _import_aliases(tree)
     methods = {
         id(member)
@@ -439,7 +473,10 @@ def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
         if isinstance(node, ast.ClassDef):
             if rules.require_docstrings and not node.name.startswith("_"):
                 if ast.get_docstring(node) is None:
-                    violations.append(f"line {node.lineno}: class '{node.name}' has no docstring")
+                    report(
+                        "require_docstrings",
+                        f"line {node.lineno}: class '{node.name}' has no docstring",
+                    )
             continue
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -454,17 +491,18 @@ def _check_functions(tree: ast.AST, rules: GenerationRules) -> list[str]:
                 param.arg for param in params if param.annotation is None and param is not receiver
             ]
             if missing:
-                violations.append(f"{label} has no type hint for: {', '.join(missing)}")
+                report("require_type_hints", f"{label} has no type hint for: {', '.join(missing)}")
             if node.returns is None:
-                violations.append(f"{label} has no return type hint")
+                report("require_type_hints", f"{label} has no return type hint")
         if rules.require_docstrings and not node.name.startswith("_"):
             if ast.get_docstring(node) is None:
-                violations.append(f"{label} has no docstring")
+                report("require_docstrings", f"{label} has no docstring")
         if rules.max_function_length is not None:
             length = (node.end_lineno or node.lineno) - node.lineno + 1
             if length > rules.max_function_length:
-                violations.append(
-                    f"{label} is {length} lines long; the limit is {rules.max_function_length}"
+                report(
+                    "max_function_length",
+                    f"{label} is {length} lines long; the limit is {rules.max_function_length}",
                 )
     return violations
 
@@ -487,7 +525,9 @@ def check_code(constitution: Constitution, code: str, target: str) -> CodeReport
         position = code.find(pattern)
         if position != -1:
             line = code.count("\n", 0, position) + 1
-            report.violations.append(f"line {line}: banned text {pattern!r}")
+            report.findings.append(
+                Finding(rule="banned_patterns", message=f"line {line}: banned text {pattern!r}")
+            )
 
     tree_rules = rules.needs_syntax_tree()
     if not tree_rules:
@@ -499,15 +539,24 @@ def check_code(constitution: Constitution, code: str, target: str) -> CodeReport
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
-        report.violations.append(
-            f"line {e.lineno or 0}: the code is not valid Python ({e.msg}), "
-            "so the constitution's rules cannot be checked"
+        report.findings.append(
+            Finding(
+                rule="syntax",
+                message=f"line {e.lineno or 0}: the code is not valid Python ({e.msg}), "
+                "so the constitution's rules cannot be checked",
+            )
         )
         return report
 
-    report.violations += _check_calls(tree, rules.banned_calls)
-    report.violations += _check_imports(tree, rules.banned_imports)
-    report.violations += _check_functions(tree, rules)
+    report.findings += [
+        Finding(rule="banned_calls", message=message)
+        for message in _check_calls(tree, rules.banned_calls)
+    ]
+    report.findings += [
+        Finding(rule="banned_imports", message=message)
+        for message in _check_imports(tree, rules.banned_imports)
+    ]
+    report.findings += _check_functions(tree, rules)
     return report
 
 
@@ -521,16 +570,36 @@ def check_spec(constitution: Constitution, spec: Spec) -> list[str]:
     Returns:
         One message per rule the spec does not meet.
     """
+    return [finding.message for finding in spec_findings(constitution, spec)]
+
+
+def spec_findings(constitution: Constitution, spec: Spec) -> list[Finding]:
+    """Check a spec against the constitution's spec rules, naming each rule broken.
+
+    Args:
+        constitution: The rules.
+        spec: The parsed spec.
+
+    Returns:
+        One finding per rule the spec does not meet.
+    """
     rules = constitution.spec
-    violations = []
+    violations: list[Finding] = []
     if len(spec.examples) < rules.min_examples:
         violations.append(
-            f"the spec has {len(spec.examples)} examples; the constitution requires "
-            f"at least {rules.min_examples}"
+            Finding(
+                rule="min_examples",
+                message=f"the spec has {len(spec.examples)} examples; the constitution requires "
+                f"at least {rules.min_examples}",
+            )
         )
     if rules.require_invariants and not any(inv.check for inv in spec.invariants):
         violations.append(
-            "the spec has no invariant with a 'check' expression; the constitution requires one"
+            Finding(
+                rule="require_invariants",
+                message="the spec has no invariant with a 'check' expression; "
+                "the constitution requires one",
+            )
         )
     if rules.min_completeness_score is not None:
         from axiom.scoring.completeness import score_spec
@@ -538,8 +607,12 @@ def check_spec(constitution: Constitution, spec: Spec) -> list[str]:
         overall = score_spec(spec).overall
         if overall < rules.min_completeness_score:
             violations.append(
-                f"the spec's completeness score is {overall:.2f}; the constitution requires "
-                f"at least {rules.min_completeness_score:.2f} (run 'axiom score' for what is missing)"
+                Finding(
+                    rule="min_completeness_score",
+                    message=f"the spec's completeness score is {overall:.2f}; the constitution "
+                    f"requires at least {rules.min_completeness_score:.2f} "
+                    "(run 'axiom score' for what is missing)",
+                )
             )
     return violations
 

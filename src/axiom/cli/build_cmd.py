@@ -1038,7 +1038,7 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         run_cross_vendor_verification,
         untestable_reason,
     )
-    from axiom.verify.harness import verify_spec
+    from axiom.verify.harness import final_gate, verify_spec
     from axiom.verify.ledger import record_verification
     from axiom.verify.reporter import print_result
 
@@ -1071,6 +1071,7 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
             except AxiomError as e:
                 cross_error = str(e)
                 did_not_run.append(e)
+    decision = final_gate(result, review, cross)
 
     if settings.verification.enable_ledger:
         record_verification(
@@ -1099,5 +1100,5 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         raise did_not_run[0]
     review_failure = failure_summary(review) if review else None
     cross_failure = cross_vendor_failure_summary(cross) if cross else None
-    if review_failure or cross_failure:
+    if (review_failure or cross_failure) and not decision.passed:
         raise click.ClickException("\n".join(m for m in (review_failure, cross_failure) if m))

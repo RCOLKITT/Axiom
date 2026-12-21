@@ -3,23 +3,34 @@
 from __future__ import annotations
 
 import time
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
 
 from axiom.constitution import (
+    Constitution,
     check_code,
-    check_spec,
     load_constitution,
     load_constitution_snapshot,
+    spec_findings,
 )
 from axiom.errors import ConstitutionError
+from axiom.gate import (
+    SAFETY_RULES,
+    Finding,
+    GateDecision,
+    GateRules,
+    check_findings,
+    evaluate,
+    final_decision,
+)
 from axiom.spec.models import Spec
 from axiom.spec.parser import parse_spec_file
 from axiom.verify.example_runner import run_examples
 from axiom.verify.http_runner import run_http_examples
-from axiom.verify.models import CheckStatus, VerificationResult
+from axiom.verify.models import VerificationResult
 from axiom.verify.performance_runner import run_performance_tests
 from axiom.verify.property_runner import run_invariants
 from axiom.verify.typescript_property import run_typescript_invariants
@@ -27,31 +38,21 @@ from axiom.verify.typescript_runner import run_typescript_examples
 
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
+    from axiom.verify.adversarial import AdversarialResult
+    from axiom.verify.cross_vendor import CrossVendorResult
 
 logger = structlog.get_logger()
 
 
-def constitution_violations(spec: Spec, code: str | None, settings: Settings) -> list[str]:
-    """List the constitution rules a spec, and optionally its code, breaks.
-
-    Args:
-        spec: The parsed spec.
-        code: The generated code, or None to check the spec's own rules only.
-        settings: Axiom settings.
-
-    Returns:
-        One message per broken rule. Empty when there is no constitution.
-
-    Raises:
-        ConfigError: If the constitution file is not valid.
-    """
-    return _check_constitution(spec, code, settings)[0]
+def _today() -> date:
+    """Return the date exemptions are judged against."""
+    return date.today()
 
 
-def _check_constitution(
+def _constitution_findings(
     spec: Spec, code: str | None, settings: Settings
-) -> tuple[list[str], str | None]:
-    """Check a spec and optionally its code, returning the hash of the rules applied.
+) -> tuple[list[Finding], Constitution | None, str | None]:
+    """Check a spec and optionally its code against the constitution.
 
     Args:
         spec: The parsed spec.
@@ -59,19 +60,19 @@ def _check_constitution(
         settings: Axiom settings.
 
     Returns:
-        The broken rules, and the SHA-256 of the constitution file that was read,
-        or None when there is no constitution.
+        The rules broken, the constitution that was read, and the SHA-256 of its
+        file. The last two are None when there is no constitution.
 
     Raises:
         ConfigError: If the constitution file is not valid.
     """
     constitution, digest = load_constitution_snapshot(settings.get_constitution_path())
     if constitution is None:
-        return [], None
-    violations = check_spec(constitution, spec)
+        return [], None, None
+    findings = spec_findings(constitution, spec)
     if code is not None:
         report = check_code(constitution, code, spec.metadata.target or "python:function")
-        violations += report.violations
+        findings += report.findings
         if report.not_assessed:
             logger.warning(
                 "Constitution rules not assessed for this target",
@@ -79,7 +80,60 @@ def _check_constitution(
                 target=spec.metadata.target,
                 rules=report.not_assessed,
             )
-    return violations, digest
+    return findings, constitution, digest
+
+
+def _gate(spec: Spec, findings: list[Finding], constitution: Constitution | None) -> GateDecision:
+    """Run findings through the quality gate.
+
+    Args:
+        spec: The parsed spec.
+        findings: What was found.
+        constitution: The constitution in force, or None for the strict defaults.
+
+    Returns:
+        The gate's decision.
+    """
+    rules = constitution.gate if constitution else GateRules()
+    exemptions = constitution.exemptions if constitution else []
+    return evaluate(findings, spec.spec_name, rules, exemptions, _today())
+
+
+def constitution_decision(spec: Spec, code: str | None, settings: Settings) -> GateDecision:
+    """Judge a spec, and optionally its code, against the constitution alone.
+
+    Args:
+        spec: The parsed spec.
+        code: The generated code, or None to check the spec's own rules only.
+        settings: Axiom settings.
+
+    Returns:
+        The quality gate's decision over the constitution rules broken.
+
+    Raises:
+        ConfigError: If the constitution file is not valid.
+    """
+    findings, constitution, _ = _constitution_findings(spec, code, settings)
+    return _gate(spec, findings, constitution)
+
+
+def constitution_violations(spec: Spec, code: str | None, settings: Settings) -> list[str]:
+    """List the constitution rules a spec, and optionally its code, may not break.
+
+    Rules the spec is exempt from, and ones the quality gate tolerates, are left out.
+
+    Args:
+        spec: The parsed spec.
+        code: The generated code, or None to check the spec's own rules only.
+        settings: Axiom settings.
+
+    Returns:
+        One message per rule broken. Empty when there is no constitution.
+
+    Raises:
+        ConfigError: If the constitution file is not valid.
+    """
+    return [finding.message for finding in constitution_decision(spec, code, settings).blocking]
 
 
 def cached_code_allowed(spec: Spec, code: str, settings: Settings) -> bool:
@@ -94,7 +148,7 @@ def cached_code_allowed(spec: Spec, code: str, settings: Settings) -> bool:
         settings: Axiom settings.
 
     Returns:
-        False if the cached code breaks a code rule.
+        False if the cached code breaks a code rule it is not exempt from.
 
     Raises:
         ConfigError: If the constitution file is not valid.
@@ -103,13 +157,14 @@ def cached_code_allowed(spec: Spec, code: str, settings: Settings) -> bool:
     if constitution is None:
         return True
     report = check_code(constitution, code, spec.metadata.target or "python:function")
-    if report.violations:
+    blocking = _gate(spec, report.findings, constitution).blocking
+    if blocking:
         logger.info(
             "Cached code breaks the constitution; not reusing it",
             spec=spec.spec_name,
-            violations=report.violations,
+            violations=[finding.message for finding in blocking],
         )
-    return not report.violations
+    return not blocking
 
 
 def enforce_constitution(spec: Spec, settings: Settings, code: str | None = None) -> None:
@@ -124,7 +179,8 @@ def enforce_constitution(spec: Spec, settings: Settings, code: str | None = None
         code: The code about to be written, or None to check the spec's own rules only.
 
     Raises:
-        ConstitutionError: If any rule is broken.
+        ConstitutionError: If a rule is broken that the spec is not exempt from
+            and the quality gate does not tolerate.
         ConfigError: If the constitution file is not valid.
     """
     violations = constitution_violations(spec, code, settings)
@@ -161,19 +217,34 @@ def verify_spec(
 
     logger.info("Starting verification", spec=spec.spec_name, language=language)
 
-    # Code that breaks the constitution is not run: a rule may be there to keep
-    # exactly that code from executing.
-    violations, rules_hash = _check_constitution(spec, code, settings)
-    if violations:
+    # Code that breaks a banned-call, banned-import or banned-text rule is not run:
+    # the rule may be there to keep exactly that code from executing. Other rules
+    # are safe to run past, so the gate can judge everything together.
+    findings, constitution, rules_hash = _constitution_findings(spec, code, settings)
+    early = _gate(spec, findings, constitution)
+    constitution_rules = {finding.rule for finding in findings}
+    not_exempt = [
+        finding.message
+        for finding in early.blocking + early.tolerated
+        if finding.rule in constitution_rules
+    ]
+    gate_rules = constitution.gate if constitution else GateRules()
+    exemptions = constitution.exemptions if constitution else []
+    if any(finding.rule in SAFETY_RULES for finding in early.blocking):
         logger.info(
-            "Constitution violated; code not run", spec=spec.spec_name, violations=len(violations)
+            "Constitution violated; code not run", spec=spec.spec_name, violations=len(not_exempt)
         )
         return VerificationResult(
             spec_name=spec.spec_name,
             success=False,
             duration_ms=int((time.time() - start_time) * 1000),
-            constitution_violations=violations,
+            constitution_violations=not_exempt,
             constitution_hash=rules_hash,
+            code_was_run=False,
+            findings=findings,
+            gate=early,
+            gate_rules=gate_rules,
+            exemptions=exemptions,
         )
 
     example_results = []
@@ -224,25 +295,22 @@ def verify_spec(
 
     duration_ms = int((time.time() - start_time) * 1000)
 
-    # Determine overall success
-    all_examples_pass = all(r.status == CheckStatus.PASSED for r in example_results)
-    all_invariants_pass = all(
-        r.status in (CheckStatus.PASSED, CheckStatus.SKIPPED) for r in invariant_results
-    )
-    all_performance_pass = all(
-        r.status in (CheckStatus.PASSED, CheckStatus.SKIPPED) for r in performance_results
-    )
-    success = all_examples_pass and all_invariants_pass and all_performance_pass
-
     result = VerificationResult(
         spec_name=spec.spec_name,
-        success=success,
+        success=False,
         example_results=example_results,
         invariant_results=invariant_results,
         performance_results=performance_results,
         duration_ms=duration_ms,
+        constitution_violations=not_exempt,
         constitution_hash=rules_hash,
+        gate_rules=gate_rules,
+        exemptions=exemptions,
     )
+    # The quality gate decides: with no allowances or exemptions, any finding fails.
+    result.findings = findings + check_findings(result)
+    result.gate = _gate(spec, result.findings, constitution)
+    result.success = success = result.gate.passed
 
     logger.info(
         "Verification complete",
@@ -254,6 +322,28 @@ def verify_spec(
     )
 
     return result
+
+
+def final_gate(
+    result: VerificationResult,
+    adversarial: AdversarialResult | None = None,
+    cross_vendor: CrossVendorResult | None = None,
+) -> GateDecision:
+    """Re-run the quality gate with the model-backed passes included.
+
+    The decision replaces the one on the result, so a report of the result shows
+    what was tolerated or exempted across every check that ran.
+
+    Args:
+        result: The verification outcome.
+        adversarial: The adversarial review outcome, if one ran.
+        cross_vendor: The cross-vendor verification outcome, if one ran.
+
+    Returns:
+        The decision over all findings.
+    """
+    result.gate = final_decision(result, _today(), adversarial, cross_vendor)
+    return result.gate
 
 
 def verify_from_file(
@@ -311,16 +401,14 @@ def verify_code_string(
     if not (result.success and settings.verification.adversarial):
         return result.success, result.get_failure_messages()
 
-    from axiom.verify.adversarial import (
-        failure_messages,
-        run_adversarial_review,
-        unreviewable_reason,
-    )
+    from axiom.verify.adversarial import run_adversarial_review, unreviewable_reason
 
     reason = unreviewable_reason(spec)
     if reason:
         logger.warning("Skipping adversarial review", spec=spec.spec_name, reason=reason)
         return True, []
 
-    failures = failure_messages(run_adversarial_review(spec, code, settings))
-    return not failures, failures
+    decision = final_decision(
+        result, _today(), adversarial=run_adversarial_review(spec, code, settings)
+    )
+    return decision.passed, [finding.message for finding in decision.blocking]

@@ -12,7 +12,7 @@
   - Spec rules: `min_examples`, `require_invariants`, `min_completeness_score`
   - Rules are checked by reading the code's syntax tree; no model is involved
   - Unknown keys, repeated keys and invalid values are an error, so a misspelt rule cannot silently do nothing
-- Code that breaks a rule fails verification and is not run
+- Code that breaks a rule fails verification; code that breaks a banned-call, banned-import or banned-text rule is not run
 - `axiom build`, `axiom build-all` and `axiom watch` refuse to write or cache code that breaks a rule, with or without `--no-verify`; a spec that breaks a spec rule is refused before any model is called
 - The rules are added to the generation prompt; with verification on, violations feed the retry loop (with `--no-verify`, and in `build-all`, the build fails without retrying)
 - `axiom verify --sandboxed` checks the rules before the sandbox runs anything
@@ -24,10 +24,28 @@
 - For TypeScript targets only `banned_patterns` is checked; the other code rules are logged as not assessed
 - Cached code that breaks a newly added rule is not reused; the code is generated again
 - Import scopes are not tracked, so a name imported with two meanings in one file is checked against both
-- No exemptions for individual specs yet
 - `axiom quickstart` does not consult a constitution
 
-## Phase 10B Next — Severity-Weighted Quality Gate
+## Phase 10B Complete ✓ — Severity-Weighted Quality Gate
+
+**Implemented:**
+- Quality gate (`src/axiom/gate.py`)
+  - Every finding has a severity: critical (failed example, banned call, import or text), high (failed invariant, adversarial counterexample), medium (cross-vendor dispute, performance miss, missing type hint, unmet spec rule), low (missing docstring, function too long)
+  - `gate:` in the constitution sets how many high, medium and low findings a spec may have and still pass; critical findings have no allowance
+  - `exemptions:` lets one spec break one rule until a date; each needs a reason and an expiry, and an expired one stops applying and says so
+  - With no `gate` section every allowance is 0, so behaviour is unchanged
+- Verification success, build enforcement, cache reuse and `axiom constitution check` all go through the gate
+- Findings from the adversarial review and cross-vendor verification are judged together with the rest
+- Code that breaks only type-hint, docstring or length rules is now run, so the gate sees every check; code that breaks a banned-call, banned-import or banned-text rule is still not run unless the spec is exempt
+- Reports list what was tolerated or exempted; the ledger records the counts, and whether the code was run
+
+**Known limits:**
+- An exemption covers every finding of that rule for the spec, not one particular finding
+- Severities are fixed; only the allowances are configurable
+- `axiom verify --sandboxed` applies the gate to constitution rules only; its example results are pass or fail
+- An exemption that matches nothing is not reported
+
+## Phase 10C Next — Coverage Honesty
 
 ---
 

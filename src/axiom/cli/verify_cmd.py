@@ -29,7 +29,7 @@ from axiom.verify.cross_vendor import (
     run_cross_vendor_verification,
 )
 from axiom.verify.cross_vendor import failure_summary as cross_vendor_failure_summary
-from axiom.verify.harness import constitution_violations, verify_spec
+from axiom.verify.harness import constitution_violations, final_gate, verify_spec
 from axiom.verify.interactive import (
     analyze_failure,
     format_failure_summary,
@@ -403,6 +403,7 @@ def _verify_single_spec(
         except AxiomError as e:
             cross_vendor_error = str(e)
             did_not_run.append(e)
+    decision = final_gate(result, adversarial, cross)
     _record(
         spec,
         code_content,
@@ -461,7 +462,7 @@ def _verify_single_spec(
         raise did_not_run[0]
     review_failure = failure_summary(adversarial) if adversarial else None
     cross_failure = cross_vendor_failure_summary(cross) if cross else None
-    if review_failure or cross_failure:
+    if (review_failure or cross_failure) and not decision.passed:
         raise click.ClickException("\n".join(m for m in (review_failure, cross_failure) if m))
     if not result.success or escape_failed:
         raise click.ClickException("Verification failed")
