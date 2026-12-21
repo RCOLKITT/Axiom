@@ -313,7 +313,7 @@ def verify_spec(
         gate_rules=gate_rules,
         exemptions=exemptions,
     )
-    result.not_assessed = not_assessed + gaps_after_running(result)
+    result.not_assessed = not_assessed + gaps_after_running(result, spec)
     # The quality gate decides: with no allowances or exemptions, any finding fails.
     result.findings = findings + check_findings(result)
     result.gate = _gate(spec, result.findings, constitution)

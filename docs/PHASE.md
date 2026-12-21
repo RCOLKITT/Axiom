@@ -66,7 +66,8 @@
 - `axiom watch` says when no check ran
 
 **Known limits:**
-- The exit code is unchanged when nothing is verified: NOT VERIFIED exits 0. To fail such specs, set `spec: min_examples` or `require_invariants` in the constitution
+- The exit code is unchanged when nothing is verified: NOT VERIFIED exits 0. `spec: min_examples` and `require_invariants` in the constitution fail a spec that defines no checks, but not one whose checks are defined and turned off
+- The report's outcome counts examples, invariants and performance checks only. A run whose only executed checks came from an adversarial or cross-vendor review prints NOT VERIFIED above the review's results; the ledger does count those
 - A skipped adversarial review or cross-vendor run is printed where it always was, not in the "Not assessed" list
 - `axiom quickstart` output is unchanged
 - The `verify-all` command in `verify_cmd.py` is not registered with the CLI (it never was); `axiom verify <dir>` does the same job

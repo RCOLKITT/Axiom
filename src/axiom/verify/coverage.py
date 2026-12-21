@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
     from axiom.spec.models import Spec
+    from axiom.verify.adversarial import AdversarialResult
+    from axiom.verify.cross_vendor import CrossVendorResult
     from axiom.verify.models import VerificationResult
 
 
@@ -70,6 +72,38 @@ def checks_run(result: VerificationResult) -> int:
         for check in group
     ]
     return sum(1 for status in statuses if status != CheckStatus.SKIPPED)
+
+
+def review_checks_run(
+    adversarial: AdversarialResult | None, cross_vendor: CrossVendorResult | None
+) -> int:
+    """Count the review inputs and tests that actually ran against the code.
+
+    A review that proposed nothing, or whose proposals were all thrown out
+    before running, checked nothing.
+
+    Args:
+        adversarial: The adversarial review outcome, if one ran.
+        cross_vendor: The cross-vendor outcome, if one ran.
+
+    Returns:
+        How many adversarial inputs and cross-vendor tests were executed.
+    """
+    ran = 0
+    if adversarial is not None:
+        ran += (
+            len(adversarial.confirmed)
+            + len(adversarial.raised)
+            + len(adversarial.incomplete)
+            + adversarial.rejected
+        )
+    if cross_vendor is not None:
+        ran += cross_vendor.agreed + len(cross_vendor.disputed) + len(cross_vendor.incomplete)
+    return ran
+
+
+def _has_performance_limit(spec: Spec) -> bool:
+    return spec.constraints.performance.max_response_time_ms is not None
 
 
 def outcome_of(result: VerificationResult) -> Outcome:
@@ -133,20 +167,29 @@ def gaps_before_running(
                 reason="invariants are not run for HTTP specs",
             )
         )
+    if _has_performance_limit(spec) and not examples:
+        gaps.append(
+            NotAssessed(
+                what="performance limit",
+                reason="it is measured on the examples, and the spec defines none",
+            )
+        )
     return gaps
 
 
-def gaps_after_running(result: VerificationResult) -> list[NotAssessed]:
+def gaps_after_running(result: VerificationResult, spec: Spec) -> list[NotAssessed]:
     """List the checks that were defined but skipped when the code ran.
 
     Args:
         result: The verification outcome.
+        spec: The parsed spec, which says which invariants have no check expression.
 
     Returns:
         One entry per skipped example, invariant and performance test.
     """
     from axiom.verify.models import CheckStatus
 
+    without_check = {inv.description for inv in spec.invariants if not inv.check}
     gaps: list[NotAssessed] = []
     for example in result.example_results:
         if example.status == CheckStatus.SKIPPED:
@@ -159,9 +202,9 @@ def gaps_after_running(result: VerificationResult) -> list[NotAssessed]:
     for invariant in result.invariant_results:
         if invariant.status == CheckStatus.SKIPPED:
             reason = (
-                invariant.error_message
-                if invariant.check
-                else "it has no 'check' expression, so nothing can test it"
+                "it has no 'check' expression, so nothing can test it"
+                if invariant.description in without_check
+                else invariant.error_message
             )
             gaps.append(
                 NotAssessed(
@@ -187,13 +230,16 @@ def code_not_run_gap(spec: Spec) -> list[NotAssessed]:
         spec: The parsed spec.
 
     Returns:
-        One entry covering the spec's examples and invariants, or none if it has neither.
+        One entry covering the spec's examples, invariants and performance limit,
+        or none if it has none of them.
     """
     parts = [
         _count(len(items), name)
         for items, name in ((spec.examples, "example"), (spec.invariants, "invariant"))
         if items
     ]
+    if _has_performance_limit(spec):
+        parts.append("the performance limit")
     if not parts:
         return []
     return [

@@ -13,16 +13,20 @@ from axiom.cli.verify_cmd import verify_all
 from axiom.config.settings import Settings
 from axiom.spec.models import Spec
 from axiom.spec.parser import parse_spec
+from axiom.verify.adversarial import AdversarialResult
 from axiom.verify.coverage import (
     NotAssessed,
     Outcome,
     checks_run,
+    code_not_run_gap,
     format_coverage,
+    gaps_after_running,
     gaps_before_running,
     outcome_of,
 )
+from axiom.verify.cross_vendor import CrossVendorResult
 from axiom.verify.harness import verify_spec
-from axiom.verify.ledger import read_entries, verify_chain
+from axiom.verify.ledger import read_entries, record_verification, verify_chain
 from axiom.verify.models import CheckStatus, ExampleResult, InvariantResult, VerificationResult
 from axiom.verify.reporter import format_result, format_summary
 
@@ -72,6 +76,12 @@ PROSE_INVARIANT = """
 FULL_SPEC = HEADER + EXAMPLES + "\ninvariants:" + CHECKED_INVARIANT + PROSE_INVARIANT
 # Nothing in this spec can be executed: no examples, and an invariant with no check.
 UNCHECKABLE_SPEC = HEADER + "\ninvariants:" + PROSE_INVARIANT
+
+PERFORMANCE = """
+constraints:
+  performance:
+    max_response_time_ms: 50
+"""
 
 GOOD_CODE = '''
 def clamp_percent(value: int) -> int:
@@ -164,6 +174,46 @@ class TestGaps:
         )
         assert gaps[1] == NotAssessed(what="examples", reason="the spec defines none")
 
+    def test_a_performance_limit_with_no_examples_to_measure_is_named(self) -> None:
+        text = UNCHECKABLE_SPEC + PERFORMANCE
+        spec = parse_spec(text)
+
+        gaps = gaps_before_running(spec, Settings(), [])
+
+        assert (
+            NotAssessed(
+                what="performance limit",
+                reason="it is measured on the examples, and the spec defines none",
+            )
+            in gaps
+        )
+        assert gaps_before_running(parse_spec(FULL_SPEC + PERFORMANCE), Settings(), []) == []
+        assert code_not_run_gap(spec)[0].what == "1 invariant and the performance limit"
+
+    def test_a_skipped_invariant_that_has_a_check_keeps_its_own_reason(self, spec: Spec) -> None:
+        # Some runners leave `check` empty on the result even when the spec has one.
+        result = VerificationResult(
+            spec_name="s",
+            success=True,
+            invariant_results=[
+                InvariantResult(
+                    description="Result is within 0..100",
+                    status=CheckStatus.SKIPPED,
+                    error_message="Node.js not found",
+                ),
+                InvariantResult(
+                    description="Never surprises the caller",
+                    status=CheckStatus.SKIPPED,
+                    error_message="No check expression",
+                ),
+            ],
+        )
+
+        gaps = gaps_after_running(result, spec)
+
+        assert gaps[0].reason == "Node.js not found"
+        assert gaps[1].reason == "it has no 'check' expression, so nothing can test it"
+
     def test_nothing_is_listed_when_every_check_ran(self) -> None:
         result = VerificationResult(
             spec_name="s",
@@ -240,6 +290,64 @@ class TestVerification:
         assert "Verification Summary: 1/2 specs passed" in summary
         assert "Not verified (no check ran):\n  - uncheckable" in summary
         assert "Not assessed: 3 items across all specs" in summary
+
+
+class TestLedgerWithReviews:
+    def _record(
+        self,
+        tmp_path: Path,
+        spec: Spec,
+        adversarial: AdversarialResult | None = None,
+        cross_vendor: CrossVendorResult | None = None,
+    ) -> bool | None:
+        result = VerificationResult(spec_name="clamp_percent", success=True)
+        entry = record_verification(
+            tmp_path / "ledger.jsonl",
+            spec,
+            GOOD_CODE,
+            result,
+            adversarial=adversarial,
+            cross_vendor=cross_vendor,
+        )
+        return entry.nothing_verified
+
+    def test_a_review_that_ran_nothing_does_not_count_as_a_check(
+        self, tmp_path: Path, spec: Spec
+    ) -> None:
+        empty = AdversarialResult(
+            model="m", proposed=0, confirmed=[], raised=[], rejected=0, invalid=0
+        )
+        all_invalid = CrossVendorResult(
+            model="m",
+            provider="p",
+            proposed=3,
+            agreed=0,
+            disputed=[],
+            incomplete=[],
+            unsound=1,
+            invalid=2,
+        )
+
+        assert self._record(tmp_path, spec, adversarial=empty) is True
+        assert self._record(tmp_path, spec, cross_vendor=all_invalid) is True
+
+    def test_a_review_that_ran_inputs_counts_as_a_check(self, tmp_path: Path, spec: Spec) -> None:
+        ran = AdversarialResult(
+            model="m", proposed=4, confirmed=[], raised=[], rejected=4, invalid=0
+        )
+        agreed = CrossVendorResult(
+            model="m",
+            provider="p",
+            proposed=2,
+            agreed=2,
+            disputed=[],
+            incomplete=[],
+            unsound=0,
+            invalid=0,
+        )
+
+        assert self._record(tmp_path, spec, adversarial=ran) is None
+        assert self._record(tmp_path, spec, cross_vendor=agreed) is None
 
 
 class TestCommands:

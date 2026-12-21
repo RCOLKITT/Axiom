@@ -24,7 +24,7 @@ from axiom._generated import hash_content
 from axiom.errors import AxiomError
 from axiom.gate import final_decision
 from axiom.spec.models import Spec
-from axiom.verify.coverage import checks_run
+from axiom.verify.coverage import checks_run, review_checks_run
 from axiom.verify.models import CheckStatus, VerificationResult
 
 if TYPE_CHECKING:
@@ -380,8 +380,7 @@ def record_verification(
     if (
         payload["success"]
         and not checks_run(result)
-        and adversarial is None
-        and cross_vendor is None
+        and not review_checks_run(adversarial, cross_vendor)
     ):
         payload["nothing_verified"] = True
     if decision.tolerated or decision.exempted:

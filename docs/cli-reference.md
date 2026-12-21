@@ -527,7 +527,7 @@ Below the results, "Not assessed" lists what was asked for but never checked, wi
     - invariant 'Never surprises the caller': it has no 'check' expression, so nothing can test it
 ```
 
-- NOT VERIFIED exits 0. To make such specs fail, set `min_examples` or `require_invariants` under `spec:` in the constitution.
+- NOT VERIFIED exits 0. `min_examples` and `require_invariants` under `spec:` in the constitution fail a spec that does not define checks. They do not fail a spec whose checks are defined but turned off.
 - `axiom verify <dir>` counts specs with no generated code separately as not verified, and fails if any spec could not be verified because of an error.
 - The ledger records how many items were not assessed, and marks an entry where no check ran with ⊘.
 
