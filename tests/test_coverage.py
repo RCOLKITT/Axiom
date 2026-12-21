@@ -214,6 +214,32 @@ class TestGaps:
         assert gaps[0].reason == "Node.js not found"
         assert gaps[1].reason == "it has no 'check' expression, so nothing can test it"
 
+    def test_a_shared_description_does_not_hide_a_checked_invariants_reason(self) -> None:
+        shared = '\n  - description: "Stays in range"'
+        spec = parse_spec(
+            HEADER + EXAMPLES + "\ninvariants:" + shared + '\n    check: "output >= 0"' + shared
+        )
+        result = VerificationResult(
+            spec_name="s",
+            success=True,
+            invariant_results=[
+                InvariantResult(
+                    description="Stays in range",
+                    status=CheckStatus.SKIPPED,
+                    error_message="Node.js not found",
+                ),
+                InvariantResult(
+                    description="Stays in range",
+                    status=CheckStatus.SKIPPED,
+                    error_message="No check expression",
+                ),
+            ],
+        )
+
+        reasons = [gap.reason for gap in gaps_after_running(result, spec)]
+
+        assert reasons == ["Node.js not found", "No check expression"]
+
     def test_nothing_is_listed_when_every_check_ran(self) -> None:
         result = VerificationResult(
             spec_name="s",

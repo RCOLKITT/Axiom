@@ -189,7 +189,10 @@ def gaps_after_running(result: VerificationResult, spec: Spec) -> list[NotAssess
     """
     from axiom.verify.models import CheckStatus
 
-    without_check = {inv.description for inv in spec.invariants if not inv.check}
+    # Descriptions need not be unique. Only say "no check" when no invariant with
+    # that description has one; otherwise keep the runner's own reason.
+    with_check = {inv.description for inv in spec.invariants if inv.check}
+    without_check = {inv.description for inv in spec.invariants} - with_check
     gaps: list[NotAssessed] = []
     for example in result.example_results:
         if example.status == CheckStatus.SKIPPED:
