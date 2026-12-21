@@ -19,6 +19,7 @@ from axiom import __version__
 from axiom.cli.build_all_cmd import build_all
 from axiom.cli.build_cmd import build
 from axiom.cli.cache_cmd import cache
+from axiom.cli.constitution_cmd import constitution
 from axiom.cli.create_cmd import create
 from axiom.cli.decompose_cmd import decompose
 from axiom.cli.diff_cmd import diff
@@ -116,6 +117,7 @@ cli.add_command(infer_all)
 cli.add_command(cache)
 cli.add_command(provenance)
 cli.add_command(ledger)
+cli.add_command(constitution)
 cli.add_command(prove)
 cli.add_command(lsp)
 cli.add_command(diff)

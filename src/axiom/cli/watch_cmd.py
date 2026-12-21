@@ -19,7 +19,12 @@ from axiom.config import load_settings
 from axiom.errors import AxiomError
 from axiom.security.scanner import scan_spec_file
 from axiom.spec import parse_spec_file
-from axiom.verify.harness import verify_code_string, verify_spec
+from axiom.verify.harness import (
+    cached_code_allowed,
+    enforce_constitution,
+    verify_code_string,
+    verify_spec,
+)
 
 if TYPE_CHECKING:
     from axiom.config.settings import Settings
@@ -104,6 +109,9 @@ class SpecFileHandler(FileSystemEventHandler):
             spec = parse_spec_file(spec_path)
             click.echo(" ✓")
 
+            # A spec that breaks the constitution is refused before any model call
+            enforce_constitution(spec, self.settings)
+
             # Determine output path
             generated_dir = self.settings.get_generated_dir()
             generated_dir.mkdir(parents=True, exist_ok=True)
@@ -116,7 +124,11 @@ class SpecFileHandler(FileSystemEventHandler):
             cache_store = CacheStore(self.settings.get_cache_dir())
             cache_status = cache_store.lookup(spec, model, AXIOM_VERSION)
 
-            if cache_status.hit and cache_status.entry:
+            if (
+                cache_status.hit
+                and cache_status.entry
+                and cached_code_allowed(spec, cache_status.entry.code, self.settings)
+            ):
                 click.echo("  → Cache hit, using cached code")
                 code = cache_status.entry.code
             else:
@@ -148,10 +160,14 @@ class SpecFileHandler(FileSystemEventHandler):
                 code = post_process(result.code, spec.spec_name)
                 click.echo(" ✓")
 
+                # Code the constitution forbids is refused before it can be cached
+                enforce_constitution(spec, self.settings, code)
+
                 # Cache
                 cache_store.put(spec, model, code, AXIOM_VERSION)
 
             # Write output
+            enforce_constitution(spec, self.settings, code)
             click.echo("  → Writing...", nl=False)
             output_path.write_text(code, encoding="utf-8")
             click.echo(f" ✓ → {output_path}")

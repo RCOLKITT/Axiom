@@ -89,7 +89,7 @@ def _format_failures(result: VerificationResult) -> list[str]:
     Returns:
         List of formatted failure strings.
     """
-    failures = []
+    failures = [f"[Constitution] {violation}" for violation in result.constitution_violations]
 
     # Example failures
     for ex in result.example_results:
