@@ -99,6 +99,11 @@ def show(spec_name: str | None, limit: int) -> None:
             click.echo(
                 f"    quality gate: {entry.gate.tolerated} tolerated, "
                 f"{entry.gate.exempted} exempted"
+                + (
+                    f", {entry.gate.accepted} accepted as false positive"
+                    if entry.gate.accepted
+                    else ""
+                )
             )
         hashes = f"    spec {entry.spec_hash[:12]}  code {entry.code_hash[:12]}"
         if entry.constitution_hash:

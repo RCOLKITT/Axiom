@@ -1026,6 +1026,7 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         settings: Axiom settings.
         verbose: Whether to show verbose output.
     """
+    from axiom.decisions import format_pending, remember_pending
     from axiom.verify.adversarial import (
         failure_summary,
         format_adversarial_result,
@@ -1093,6 +1094,10 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         click.echo(format_cross_vendor_result(cross))
     elif cross_skipped_reason:
         click.echo(f"Cross-vendor verification skipped: {cross_skipped_reason}.")
+    for line in format_pending(
+        remember_pending(settings.get_cache_dir(), spec.spec_name, decision)
+    ):
+        click.echo(line)
 
     if not result.success:
         raise click.ClickException("Verification failed")

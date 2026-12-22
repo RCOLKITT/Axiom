@@ -16,6 +16,7 @@ from axiom.constitution import (
     load_constitution_snapshot,
     spec_findings,
 )
+from axiom.decisions import load_accepted
 from axiom.errors import ConstitutionError
 from axiom.gate import (
     SAFETY_RULES,
@@ -235,6 +236,7 @@ def verify_spec(
     ]
     gate_rules = constitution.gate if constitution else GateRules()
     exemptions = constitution.exemptions if constitution else []
+    decisions = load_accepted(settings.get_decisions_path())
     if any(finding.rule in SAFETY_RULES for finding in early.blocking):
         logger.info(
             "Constitution violated; code not run", spec=spec.spec_name, violations=len(not_exempt)
@@ -251,6 +253,7 @@ def verify_spec(
             gate=early,
             gate_rules=gate_rules,
             exemptions=exemptions,
+            decisions=decisions,
         )
 
     example_results = []
@@ -312,6 +315,7 @@ def verify_spec(
         constitution_hash=rules_hash,
         gate_rules=gate_rules,
         exemptions=exemptions,
+        decisions=decisions,
     )
     result.not_assessed = not_assessed + gaps_after_running(result, spec)
     # The quality gate decides: with no allowances or exemptions, any finding fails.

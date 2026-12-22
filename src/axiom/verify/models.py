@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from axiom.gate import Exemption, Finding, GateDecision, GateRules
 from axiom.verify.coverage import NotAssessed
+
+if TYPE_CHECKING:
+    from axiom.decisions import Decision
 
 
 class CheckStatus(Enum):
@@ -110,6 +113,7 @@ class VerificationResult:
         gate: The quality gate's decision over the findings.
         gate_rules: The gate allowances that were applied.
         exemptions: The exemptions that were in force.
+        decisions: The false-positive decisions that were in force, by finding id.
         not_assessed: What the spec or project asks for that was never checked.
         constitution_hash: SHA-256 of the constitution file the checks were made
             against, or None when there was no constitution.
@@ -129,6 +133,7 @@ class VerificationResult:
     gate: GateDecision | None = None
     gate_rules: GateRules = field(default_factory=GateRules)
     exemptions: list[Exemption] = field(default_factory=list)
+    decisions: dict[str, Decision] = field(default_factory=dict)
     not_assessed: list[NotAssessed] = field(default_factory=list)
 
     @property

@@ -13,10 +13,15 @@ With no configuration every finding fails the spec. The constitution can allow
 a number of high, medium and low findings, and can exempt one rule for one spec
 until a stated date. Critical findings can be exempted but never allowed by
 count.
+
+A finding from the adversarial review or the cross-vendor tests can also be
+accepted by a person as a false positive (see axiom.decisions). An accepted
+finding does not fail the spec and does not use up an allowance.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -24,6 +29,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
+    from axiom.decisions import Decision
     from axiom.verify.adversarial import AdversarialResult
     from axiom.verify.cross_vendor import CrossVendorResult
     from axiom.verify.models import VerificationResult
@@ -86,10 +92,13 @@ class Finding(BaseModel):
     Attributes:
         rule: The check or constitution rule that produced it, a key of RULE_SEVERITY.
         message: What is wrong, for a person to read.
+        fingerprint: The finding's identity, for findings a person can accept as
+            a false positive; None for every other finding.
     """
 
     rule: str
     message: str
+    fingerprint: str | None = None
 
     @property
     def severity(self) -> Severity:
@@ -163,6 +172,22 @@ class ExemptedFinding(BaseModel):
     expires: date
 
 
+class AcceptedFinding(BaseModel):
+    """A finding a person has accepted as a false positive.
+
+    Attributes:
+        finding: The finding.
+        reason: Why it was accepted.
+        decided_by: Who accepted it.
+        decided_on: The day it was accepted.
+    """
+
+    finding: Finding
+    reason: str
+    decided_by: str
+    decided_on: date
+
+
 class GateDecision(BaseModel):
     """What the gate decided about a set of findings.
 
@@ -170,11 +195,13 @@ class GateDecision(BaseModel):
         blocking: Findings that fail the spec.
         tolerated: Findings within the allowance for their severity.
         exempted: Findings covered by an exemption that has not expired.
+        accepted: Findings a person has accepted as false positives.
     """
 
     blocking: list[Finding] = Field(default_factory=list)
     tolerated: list[Finding] = Field(default_factory=list)
     exempted: list[ExemptedFinding] = Field(default_factory=list)
+    accepted: list[AcceptedFinding] = Field(default_factory=list)
 
     @property
     def passed(self) -> bool:
@@ -188,12 +215,14 @@ def evaluate(
     rules: GateRules,
     exemptions: list[Exemption],
     today: date,
+    accepted: Mapping[str, Decision] | None = None,
 ) -> GateDecision:
-    """Sort findings into blocking, tolerated and exempted.
+    """Sort findings into blocking, tolerated, exempted and accepted.
 
     A severity's findings are tolerated only if all of them fit its allowance;
     one over, and every finding of that severity blocks. A finding whose
-    exemption has expired is treated as not exempt and says so.
+    exemption has expired is treated as not exempt and says so. A finding a
+    person has accepted is set aside before either rule applies.
 
     Args:
         findings: Everything found for the spec.
@@ -201,6 +230,7 @@ def evaluate(
         rules: The allowances per severity.
         exemptions: The project's exemptions.
         today: The date to judge expiry against.
+        accepted: Decisions in force, keyed by the finding's identity.
 
     Returns:
         The decision.
@@ -208,6 +238,17 @@ def evaluate(
     decision = GateDecision()
     counted: list[Finding] = []
     for finding in findings:
+        known = accepted.get(finding.fingerprint) if accepted and finding.fingerprint else None
+        if known is not None:
+            decision.accepted.append(
+                AcceptedFinding(
+                    finding=finding,
+                    reason=known.reason,
+                    decided_by=known.decided_by,
+                    decided_on=known.decided_at.date(),
+                )
+            )
+            continue
         matching = [e for e in exemptions if e.spec == spec_name and e.rule == finding.rule]
         live = [e for e in matching if e.expires >= today]
         if live:
@@ -299,21 +340,31 @@ def final_decision(
     Returns:
         The decision over all findings.
     """
+    from axiom.decisions import counterexample_id, dispute_id
     from axiom.verify.adversarial import failure_messages as adversarial_messages
     from axiom.verify.cross_vendor import failure_messages as cross_vendor_messages
 
+    # Only an input that ran and gave a wrong answer can be a false positive, so
+    # only those carry an identity. An input the code never returned from cannot.
+    name = result.spec_name
     findings = list(result.findings)
     if adversarial is not None:
+        ids: list[str | None] = [counterexample_id(name, c) for c in adversarial.confirmed]
+        ids += [None] * len(adversarial.incomplete)
         findings += [
-            Finding(rule="adversarial", message=message)
-            for message in adversarial_messages(adversarial)
+            Finding(rule="adversarial", message=message, fingerprint=finding_id)
+            for message, finding_id in zip(adversarial_messages(adversarial), ids, strict=True)
         ]
     if cross_vendor is not None:
+        ids = [dispute_id(name, d) for d in cross_vendor.disputed]
+        ids += [None] * len(cross_vendor.incomplete)
         findings += [
-            Finding(rule="cross_vendor", message=message)
-            for message in cross_vendor_messages(cross_vendor)
+            Finding(rule="cross_vendor", message=message, fingerprint=finding_id)
+            for message, finding_id in zip(cross_vendor_messages(cross_vendor), ids, strict=True)
         ]
-    return evaluate(findings, result.spec_name, result.gate_rules, result.exemptions, today)
+    return evaluate(
+        findings, name, result.gate_rules, result.exemptions, today, accepted=result.decisions
+    )
 
 
 def format_decision(decision: GateDecision) -> list[str]:
@@ -323,18 +374,25 @@ def format_decision(decision: GateDecision) -> list[str]:
         decision: The gate's decision.
 
     Returns:
-        Lines naming each tolerated and exempted finding; empty if there are none.
+        Lines naming each tolerated, exempted and accepted finding; empty if
+        there are none.
     """
-    if not (decision.tolerated or decision.exempted):
+    if not (decision.tolerated or decision.exempted or decision.accepted):
         return []
-    lines = [
-        f"Quality gate: {len(decision.tolerated)} tolerated, {len(decision.exempted)} exempted"
-    ]
+    header = f"Quality gate: {len(decision.tolerated)} tolerated, {len(decision.exempted)} exempted"
+    if decision.accepted:
+        header += f", {len(decision.accepted)} accepted as false positive"
+    lines = [header]
     for finding in decision.tolerated:
         lines.append(f"  [{finding.severity.value}] tolerated: {finding.message}")
     for item in decision.exempted:
         lines.append(
             f"  [{item.finding.severity.value}] exempt until {item.expires.isoformat()} "
             f"({item.reason}): {item.finding.message}"
+        )
+    for accepted in decision.accepted:
+        lines.append(
+            f"  [{accepted.finding.severity.value}] accepted by {accepted.decided_by} on "
+            f"{accepted.decided_on.isoformat()} ({accepted.reason}): {accepted.finding.message}"
         )
     return lines

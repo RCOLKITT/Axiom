@@ -203,6 +203,21 @@ class Settings(BaseModel):
         base = base_path or Path.cwd()
         return base / ".axiom" / "constitution.yaml"
 
+    def get_decisions_path(self, base_path: Path | None = None) -> Path:
+        """Get the absolute path to the false-positive decisions file.
+
+        It lives beside the ledger and the constitution so it can be committed.
+
+        Args:
+            base_path: Base path to resolve relative paths from.
+                      Defaults to current working directory.
+
+        Returns:
+            Absolute path to the decisions file, which may not exist.
+        """
+        base = base_path or Path.cwd()
+        return base / ".axiom" / "decisions.jsonl"
+
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Deep merge two dictionaries.

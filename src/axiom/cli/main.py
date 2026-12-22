@@ -21,6 +21,7 @@ from axiom.cli.build_cmd import build
 from axiom.cli.cache_cmd import cache
 from axiom.cli.constitution_cmd import constitution
 from axiom.cli.create_cmd import create
+from axiom.cli.decisions_cmd import decisions
 from axiom.cli.decompose_cmd import decompose
 from axiom.cli.diff_cmd import diff
 from axiom.cli.doctor_cmd import doctor
@@ -118,6 +119,7 @@ cli.add_command(cache)
 cli.add_command(provenance)
 cli.add_command(ledger)
 cli.add_command(constitution)
+cli.add_command(decisions)
 cli.add_command(prove)
 cli.add_command(lsp)
 cli.add_command(diff)

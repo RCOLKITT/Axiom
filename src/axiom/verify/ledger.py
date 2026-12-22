@@ -104,10 +104,13 @@ class GateCounts(BaseModel):
     Attributes:
         tolerated: Findings within the allowance for their severity.
         exempted: Findings covered by an exemption.
+        accepted: Findings a person accepted as false positives; None when there
+            were none, so entries without any hash as they did before.
     """
 
     tolerated: int = 0
     exempted: int = 0
+    accepted: int | None = None
 
 
 class LedgerEntry(BaseModel):
@@ -383,10 +386,12 @@ def record_verification(
         and not review_checks_run(adversarial, cross_vendor)
     ):
         payload["nothing_verified"] = True
-    if decision.tolerated or decision.exempted:
+    if decision.tolerated or decision.exempted or decision.accepted:
         payload["gate"] = GateCounts(
-            tolerated=len(decision.tolerated), exempted=len(decision.exempted)
-        ).model_dump()
+            tolerated=len(decision.tolerated),
+            exempted=len(decision.exempted),
+            accepted=len(decision.accepted) or None,
+        ).model_dump(exclude_none=True)
     if cross_vendor_error:
         payload["cross_vendor_error"] = cross_vendor_error
     if cross_vendor:

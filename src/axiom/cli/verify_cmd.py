@@ -10,6 +10,7 @@ import structlog
 
 from axiom._generated import pluralize
 from axiom.config import load_settings
+from axiom.decisions import format_pending, remember_pending
 from axiom.errors import AxiomError
 from axiom.escape.verifier import HandWrittenVerificationResult, verify_hand_written_interface
 from axiom.sandbox.config import SandboxConfig
@@ -436,6 +437,11 @@ def _verify_single_spec(
     if cross:
         click.echo("")
         click.echo(format_cross_vendor_result(cross))
+    pending = remember_pending(settings.get_cache_dir(), spec.spec_name, decision)
+    if pending:
+        click.echo("")
+        for line in format_pending(pending):
+            click.echo(line)
 
     # Show interactive failure analysis if verification failed
     if not result.success and interactive:
