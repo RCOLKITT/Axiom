@@ -363,10 +363,12 @@ def record_verification(
     if adversarial_error:
         payload["adversarial_error"] = adversarial_error
     if adversarial:
+        from axiom.verify.adversarial import inputs_confirmed
+
         payload["adversarial"] = AdversarialCounts(
             model=adversarial.model,
             proposed=adversarial.proposed,
-            confirmed=len(adversarial.confirmed),
+            confirmed=inputs_confirmed(adversarial),
             rejected=adversarial.rejected,
             raised=len(adversarial.raised),
             invalid=adversarial.invalid,

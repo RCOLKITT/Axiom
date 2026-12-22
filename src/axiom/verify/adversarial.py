@@ -108,7 +108,8 @@ class AdversarialResult(BaseModel):
     Attributes:
         model: The model that proposed the inputs.
         proposed: How many inputs the model proposed.
-        confirmed: Inputs that ran and violated an invariant.
+        confirmed: One entry for each invariant an input violated, so an input
+            that breaks two invariants appears twice.
         raised: Inputs on which the code raised an exception (not judged).
         rejected: Inputs that ran and satisfied every invariant.
         invalid: Inputs that were not run because they did not fit the interface.
@@ -342,23 +343,26 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
                 )
                 continue
 
-            # A check that errors counts as violated, as in the property runner
-            violated = next(
-                (inv for inv, verdict in zip(checks, outcome.checks) if verdict is not True),
-                None,
-            )
-            if violated is None:
+            # A check that errors counts as violated, as in the property runner.
+            # Every violated invariant is recorded: each is its own finding, so
+            # accepting one as a false positive cannot hide another.
+            violated = [
+                inv
+                for inv, verdict in zip(checks, outcome.checks, strict=False)
+                if verdict is not True
+            ]
+            if not violated:
                 rejected += 1
-            else:
-                confirmed.append(
-                    Counterexample(
-                        input=candidate.input,
-                        output=outcome.output_repr,
-                        invariant=violated.description,
-                        check=violated.check or "",
-                        reason=candidate.reason,
-                    )
+            confirmed += [
+                Counterexample(
+                    input=candidate.input,
+                    output=outcome.output_repr,
+                    invariant=invariant.description,
+                    check=invariant.check or "",
+                    reason=candidate.reason,
                 )
+                for invariant in violated
+            ]
     finally:
         worker.close()
 
@@ -378,6 +382,18 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
         invalid=invalid,
         incomplete=incomplete,
     )
+
+
+def inputs_confirmed(result: AdversarialResult) -> int:
+    """Count the inputs that violated at least one invariant.
+
+    Args:
+        result: The adversarial review outcome.
+
+    Returns:
+        The number of distinct inputs among the confirmed counterexamples.
+    """
+    return len({repr(sorted(c.input.items(), key=lambda item: item[0])) for c in result.confirmed})
 
 
 def failure_messages(result: AdversarialResult) -> list[str]:
@@ -412,7 +428,7 @@ def failure_summary(result: AdversarialResult) -> str | None:
     """
     parts = []
     if result.confirmed:
-        count = len(result.confirmed)
+        count = inputs_confirmed(result)
         parts.append(f"found {count} counterexample{'s' if count != 1 else ''}")
     if result.incomplete:
         count = len(result.incomplete)
@@ -431,7 +447,7 @@ def format_adversarial_result(result: AdversarialResult) -> str:
     """
     lines = [
         f"Adversarial review ({result.model}): {result.proposed} inputs proposed, "
-        f"{len(result.confirmed)} broke an invariant, {result.rejected} held, "
+        f"{inputs_confirmed(result)} broke an invariant, {result.rejected} held, "
         f"{len(result.raised)} raised, {result.invalid} unusable"
         + (f", {len(result.incomplete)} did not complete" if result.incomplete else "")
     ]

@@ -14,18 +14,21 @@ from axiom.cli.main import cli
 from axiom.config.settings import Settings
 from axiom.decisions import (
     PendingFinding,
+    dispute_id,
     fingerprint,
     load_accepted,
     match_id,
     read_decisions,
     read_pending,
     record_decision,
+    remember_pending,
     short_id,
 )
 from axiom.errors import ConfigError
-from axiom.gate import Finding, GateRules, evaluate
+from axiom.gate import Finding, GateDecision, GateRules, evaluate
 from axiom.spec.models import Spec
 from axiom.spec.parser import parse_spec
+from axiom.verify.cross_vendor import Dispute
 from axiom.verify.harness import verify_code_string
 from axiom.verify.ledger import read_entries, verify_chain
 from tests.test_adversarial import BUGGY_CODE, CORRECT_CODE, SPEC_TEXT, _mock_model
@@ -85,6 +88,18 @@ class TestFingerprint:
     ) -> None:
         assert fingerprint(*changed) != fingerprint("s", "adversarial", {"a": 1}, "output > 0")
 
+    def test_an_expected_value_written_in_another_order_is_the_same_finding(self) -> None:
+        def dispute(expected: str) -> Dispute:
+            return Dispute(input={"value": 1}, expected=expected, actual="0", reason="")
+
+        same = dispute_id("s", dispute("{'a': 1, 'b': {2, 3}}"))
+
+        assert dispute_id("s", dispute("{'b': {3, 2}, 'a': 1}")) == same
+        assert dispute_id("s", dispute("{'a': 1, 'b': [2, 3]}")) != same
+        assert dispute_id("s", dispute("raises ValueError")) != dispute_id(
+            "s", dispute("'raises ValueError'")
+        )
+
 
 class TestDecisionsFile:
     def test_missing_file_means_nothing_is_accepted(self, tmp_path: Path) -> None:
@@ -117,6 +132,17 @@ class TestDecisionsFile:
 
         with pytest.raises(ConfigError, match=r"decisions\.jsonl:2: not a valid decision"):
             load_accepted(path)
+
+    def test_appending_to_a_file_with_no_final_newline_keeps_both_records(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "decisions.jsonl"
+        record_decision(path, "accept", _pending("a" * 64), "fine", "sam")
+        path.write_text(path.read_text(encoding="utf-8").rstrip("\n"), encoding="utf-8")
+
+        record_decision(path, "accept", _pending("b" * 64), "fine", "sam")
+
+        assert sorted(load_accepted(path)) == ["a" * 64, "b" * 64]
 
     def test_an_id_prefix_must_be_long_enough_and_match_exactly_one(self) -> None:
         candidates = [_pending("abcdef" + "0" * 58), _pending("abcdef" + "1" * 58)]
@@ -305,6 +331,70 @@ class TestAdversarialFlow:
         assert "did not complete" in result.output
         assert "If a finding below" not in result.output
         assert read_pending(project / ".axiom-cache") == []
+
+    def test_accepting_one_broken_invariant_leaves_another_blocking(
+        self, monkeypatch: pytest.MonkeyPatch, project: Path
+    ) -> None:
+        second = '\n  - description: "Result is even"\n    check: "output % 2 == 0"\n'
+        (project / "specs" / "clamp_percent.axiom").write_text(SPEC_TEXT + second, encoding="utf-8")
+        _mock_model(monkeypatch, [{"value": -5}])
+
+        first = _run(*VERIFY)
+        pending = read_pending(project / ".axiom-cache")
+        _run("decisions", "accept", pending[0].id, "--reason", "ok", "--by", "sam")
+        second_run = _run(*VERIFY)
+
+        assert "1 inputs proposed, 1 broke an invariant" in first.output
+        assert ["0 <= output <= 100" in p.message for p in pending] == [True, False]
+        assert second_run.exit_code != 0
+        assert "1 accepted as false positive" in second_run.output
+        assert "Result is even" in read_pending(project / ".axiom-cache")[0].message
+
+    def test_a_build_that_runs_out_of_retries_still_offers_the_finding(
+        self, monkeypatch: pytest.MonkeyPatch, project: Path
+    ) -> None:
+        from axiom.codegen import generator
+
+        (project / "generated" / "clamp_percent.py").unlink()
+        monkeypatch.setattr(generator, "call_llm", lambda **_: f"```python\n{BUGGY_CODE}\n```")
+        _mock_model(monkeypatch, [{"value": -5}])
+        (project / "axiom.toml").write_text(
+            "[verification]\nrun_invariants = false\n", encoding="utf-8"
+        )
+        build = ["build", "specs/clamp_percent.axiom", "--adversarial"]
+
+        failed = _run(*build)
+        finding_id = _only_pending_id(project)
+        _run("decisions", "accept", finding_id, "--reason", "ok", "--by", "sam")
+        passed = _run(*build)
+
+        assert failed.exit_code != 0
+        assert short_id(finding_id) in failed.output
+        assert passed.exit_code == 0, passed.output
+        assert "1 accepted as false positive" in passed.output
+
+    def test_verifying_a_directory_forgets_what_the_last_review_offered(
+        self, monkeypatch: pytest.MonkeyPatch, project: Path
+    ) -> None:
+        _mock_model(monkeypatch, [{"value": -5}])
+        _run(*VERIFY)
+        assert len(read_pending(project / ".axiom-cache")) == 1
+        (project / "generated" / "clamp_percent.py").write_text(CORRECT_CODE, encoding="utf-8")
+
+        result = _run("verify", "specs")
+
+        assert result.exit_code == 0, result.output
+        assert read_pending(project / ".axiom-cache") == []
+
+    def test_a_cache_that_cannot_be_written_does_not_change_the_outcome(
+        self, monkeypatch: pytest.MonkeyPatch, project: Path
+    ) -> None:
+        (project / ".axiom-cache").write_text("a file where the cache folder should be")
+        blocking = GateDecision(
+            blocking=[Finding(rule="adversarial", message="it broke", fingerprint="a" * 64)]
+        )
+
+        assert remember_pending(project / ".axiom-cache", "clamp_percent", blocking) == []
 
 
 class TestCrossVendorFlow:

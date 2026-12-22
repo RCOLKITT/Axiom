@@ -17,6 +17,7 @@ revoking a decision appends a second record.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 from datetime import UTC, datetime
@@ -84,7 +85,30 @@ class PendingFinding(BaseModel):
     message: str
 
 
-def fingerprint(spec_name: str, rule: str, inputs: dict[str, Any], judged_against: str) -> str:
+def _canonical(value: Any) -> Any:
+    """Put a value in a form that serialises the same however it was ordered.
+
+    Args:
+        value: Any value an input or an expectation can hold.
+
+    Returns:
+        The value with mapping keys and set members in a fixed order, and every
+        container tagged with its type so a list never equals a tuple or a set.
+    """
+    if isinstance(value, dict):
+        items = [[_canonical(key), _canonical(item)] for key, item in value.items()]
+        return {"dict": sorted(items, key=lambda pair: json.dumps(pair[0], sort_keys=True))}
+    if isinstance(value, (set, frozenset)):
+        members = [_canonical(member) for member in value]
+        return {"set": sorted(members, key=lambda member: json.dumps(member, sort_keys=True))}
+    if isinstance(value, (list, tuple)):
+        return {type(value).__name__: [_canonical(item) for item in value]}
+    if value is None or isinstance(value, (bool, int, str)):
+        return {type(value).__name__: value}
+    return {type(value).__name__: repr(value)}
+
+
+def fingerprint(spec_name: str, rule: str, inputs: dict[str, Any], judged_against: Any) -> str:
     """Compute a finding's identity.
 
     Args:
@@ -94,12 +118,17 @@ def fingerprint(spec_name: str, rule: str, inputs: dict[str, Any], judged_agains
         judged_against: The invariant check expression, or the expected result.
 
     Returns:
-        A SHA-256 hex digest that is the same whenever these four are the same.
+        A SHA-256 hex digest that is the same whenever these four are the same,
+        whatever order their mapping keys or set members were written in.
     """
     canonical = json.dumps(
-        {"spec": spec_name, "rule": rule, "input": inputs, "against": judged_against},
+        {
+            "spec": spec_name,
+            "rule": rule,
+            "input": _canonical(inputs),
+            "against": _canonical(judged_against),
+        },
         sort_keys=True,
-        default=repr,
         separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -128,7 +157,14 @@ def dispute_id(spec_name: str, dispute: Dispute) -> str:
     Returns:
         The finding's identity.
     """
-    return fingerprint(spec_name, "cross_vendor", dispute.input, dispute.expected)
+    # The dispute holds the expectation as display text. Read a value back into
+    # its structure so the same value written in another order is the same
+    # finding; "raises X" is not a literal and stays as text.
+    try:
+        expected: Any = ["value", ast.literal_eval(dispute.expected)]
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        expected = ["text", dispute.expected]
+    return fingerprint(spec_name, "cross_vendor", dispute.input, expected)
 
 
 def short_id(finding_id: str) -> str:
@@ -231,8 +267,12 @@ def record_decision(
         decided_at=datetime.now(UTC).replace(microsecond=0),
     )
     path.parent.mkdir(parents=True, exist_ok=True)
+    # A file edited by hand may not end with a newline; without one this record
+    # would be joined to the last and neither could be read.
+    existing = path.read_bytes() if path.exists() else b""
+    separator = "\n" if existing and not existing.endswith(b"\n") else ""
     with path.open("a", encoding="utf-8") as f:
-        f.write(decision.model_dump_json() + "\n")
+        f.write(separator + decision.model_dump_json() + "\n")
     logger.info("Decision recorded", action=action, spec=finding.spec, id=short_id(finding.id))
     return decision
 
@@ -247,7 +287,8 @@ def remember_pending(
     """Save the findings a person could accept from a spec's latest verification.
 
     The file replaces the one from the previous run, so it never offers a
-    finding the latest run did not produce.
+    finding the latest run did not produce. It is a cache: if it cannot be
+    written, the verification's outcome stands and nothing is offered.
 
     Args:
         cache_dir: The cache directory.
@@ -255,7 +296,8 @@ def remember_pending(
         decision: The gate's decision for the run.
 
     Returns:
-        The findings that fail the spec and can be accepted.
+        The findings that fail the spec and can be accepted; empty if they
+        could not be saved, since an id that was not saved cannot be accepted.
     """
     pending = [
         PendingFinding(
@@ -267,15 +309,46 @@ def remember_pending(
         for finding in decision.blocking
         if finding.fingerprint
     ]
+    if not pending:
+        clear_pending(cache_dir, spec_name)
+        return []
     path = _pending_path(cache_dir, spec_name)
-    if pending:
+    try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps([item.model_dump() for item in pending], indent=2), encoding="utf-8"
         )
-    elif path.exists():
-        path.unlink()
+    except OSError as e:
+        logger.warning("Could not save findings for a decision", path=str(path), error=str(e))
+        return []
     return pending
+
+
+def clear_pending(cache_dir: Path, spec_name: str) -> None:
+    """Forget the findings offered for a spec, because it is being verified again.
+
+    Args:
+        cache_dir: The cache directory.
+        spec_name: Name of the spec.
+    """
+    path = _pending_path(cache_dir, spec_name)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as e:
+        logger.warning("Could not clear findings for a decision", path=str(path), error=str(e))
+
+
+def pending_for(cache_dir: Path, spec_name: str) -> list[PendingFinding]:
+    """Read the findings a person could accept for one spec.
+
+    Args:
+        cache_dir: The cache directory.
+        spec_name: Name of the spec.
+
+    Returns:
+        The findings from the spec's latest verification.
+    """
+    return [item for item in read_pending(cache_dir) if item.spec == spec_name]
 
 
 def read_pending(cache_dir: Path) -> list[PendingFinding]:

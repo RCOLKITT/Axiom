@@ -16,7 +16,7 @@ from axiom.constitution import (
     load_constitution_snapshot,
     spec_findings,
 )
-from axiom.decisions import load_accepted
+from axiom.decisions import clear_pending, load_accepted, remember_pending
 from axiom.errors import ConstitutionError
 from axiom.gate import (
     SAFETY_RULES,
@@ -222,6 +222,9 @@ def verify_spec(
 
     logger.info("Starting verification", spec=spec.spec_name, language=language)
 
+    # Findings offered for a decision belong to the previous run of this spec.
+    clear_pending(settings.get_cache_dir(), spec.spec_name)
+
     # Code that breaks a banned-call, banned-import or banned-text rule is not run:
     # the rule may be there to keep exactly that code from executing. Other rules
     # are safe to run past, so the gate can judge everything together.
@@ -422,4 +425,7 @@ def verify_code_string(
     decision = final_decision(
         result, _today(), adversarial=run_adversarial_review(spec, code, settings)
     )
+    # A build that runs out of retries never reaches its final verification, so
+    # what a person could accept is saved here, attempt by attempt.
+    remember_pending(settings.get_cache_dir(), spec.spec_name, decision)
     return decision.passed, [finding.message for finding in decision.blocking]

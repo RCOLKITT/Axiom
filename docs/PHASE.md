@@ -85,6 +85,8 @@
 - The quality gate sets accepted findings aside before allowances and exemptions apply. Every report lists them with who accepted them, when and why
 - The ledger records how many findings were accepted; entries without any hash as before
 - An accepted finding is not fed back to the generator as a failure to fix
+- The adversarial review records every invariant an input breaks, each as its own finding, so accepting one cannot hide another
+- A build that runs out of retries still offers the findings from its last reviewed attempt; every new verification of a spec replaces what was offered for it
 
 **Known limits:**
 - The plan put the file in `.axiom-cache/`. That directory is gitignored and can be cleared, so decisions live in `.axiom/` instead; only the list of findings waiting for a decision is in the cache

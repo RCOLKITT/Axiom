@@ -10,7 +10,7 @@ import structlog
 
 from axiom._generated import pluralize
 from axiom.config import load_settings
-from axiom.decisions import format_pending, remember_pending
+from axiom.decisions import clear_pending, format_pending, remember_pending
 from axiom.errors import AxiomError
 from axiom.escape.verifier import HandWrittenVerificationResult, verify_hand_written_interface
 from axiom.sandbox.config import SandboxConfig
@@ -578,6 +578,7 @@ def _verify_sandboxed(
         # Parse spec
         spec = parse_spec_file(spec_file)
         spec_name = spec.metadata.name
+        clear_pending(settings.get_cache_dir(), spec.spec_name)
 
         # Find code path
         code_path = Path(code) if code else settings.get_generated_dir() / f"{spec_name}.py"
