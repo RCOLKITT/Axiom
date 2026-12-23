@@ -646,7 +646,7 @@ check_all_python = false   # true: refuse banned calls, imports and text in any 
 - No model is called and nothing is written to the ledger. Run `axiom verify` to record a result.
 - Verification runs the written code in a worker process with a deadline, as `axiom verify` does. HTTP endpoint specs are not run and a performance limit is not timed; both are reported as not assessed.
 - A syntax error is not refused before the write, since a series of edits may pass through one. It fails the check after the write.
-- If `axiom.toml` or the constitution cannot be read, the hook shows the error to the user and does not block the agent.
+- If the constitution cannot be read, a write it would apply to is refused until it is fixed, and the check after a write shows the error to the user. If `axiom.toml` cannot be read, the hook shows the error to the user and does not block the agent.
 - The hook sees only the Write, Edit and MultiEdit tools. A file changed by a shell command is not checked; `axiom verify` and `axiom diff` in CI cover that.
 - Per-target files that `build-all` writes under `generated/<language>/` are not covered.
 

@@ -147,6 +147,16 @@ class TestBeforeWrite:
         (project / "axiom.toml").write_text("[hook]\ncheck_all_python = true\n", encoding="utf-8")
         assert "eval" in _denial(handle_event(project, event))
 
+    def test_a_covered_write_is_refused_while_the_constitution_is_invalid(
+        self, project: Path
+    ) -> None:
+        (project / ".axiom" / "constitution.yaml").write_text("generation: [", encoding="utf-8")
+        event = _event("PreToolUse", "Write", file_path=CODE, content=CORRECT_CODE)
+        assert "cannot be checked" in _denial(handle_event(project, event))
+        # A file no rule applies to is not held up by it.
+        other = _event("PreToolUse", "Write", file_path="src/x.py", content="x = 1\n")
+        assert handle_event(project, other).stdout == ""
+
     def test_a_syntax_error_is_not_refused_before_the_write(self, project: Path) -> None:
         (project / ".axiom" / "constitution.yaml").write_text(BANNED, encoding="utf-8")
         event = _event("PreToolUse", "Write", file_path=CODE, content="def clamp_percent(:\n")
@@ -247,8 +257,8 @@ class TestCommand:
         assert result.returncode == 0
         assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
-    def test_an_invalid_constitution_is_shown_without_blocking(self, project: Path) -> None:
-        (project / ".axiom" / "constitution.yaml").write_text("generation: [", encoding="utf-8")
+    def test_an_invalid_axiom_toml_is_shown_without_blocking(self, project: Path) -> None:
+        (project / "axiom.toml").write_text("[hook", encoding="utf-8")
         event = _event("PreToolUse", "Write", file_path=CODE, content=CORRECT_CODE)
         result = self._run(project, event)
         assert result.returncode == 1

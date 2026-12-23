@@ -24,7 +24,7 @@ import structlog
 from axiom.config import load_settings
 from axiom.config.settings import Settings
 from axiom.constitution import check_code, load_constitution
-from axiom.errors import AxiomError, SpecParseError, SpecValidationError
+from axiom.errors import AxiomError, ConfigError, SpecParseError, SpecValidationError
 from axiom.mcp.tools import verify_function
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Spec
@@ -311,10 +311,7 @@ def before_write(root: Path, settings: Settings, event: dict[str, Any]) -> HookR
         event: The PreToolUse event.
 
     Returns:
-        A refusal, or ALLOW.
-
-    Raises:
-        ConfigError: If the constitution file is not valid.
+        A refusal, or ALLOW. A write whose rules cannot be read is refused.
     """
     path = _written_path(root, event)
     if path is None:
@@ -326,7 +323,15 @@ def before_write(root: Path, settings: Settings, event: dict[str, Any]) -> HookR
     text = proposed_text(path, str(event.get("tool_name")), event["tool_input"])
     if text is None:
         return ALLOW
-    broken = _banned(root, settings, path, text)
+    try:
+        broken = _banned(root, settings, path, text)
+    except ConfigError as error:
+        # A guard that cannot read its rules refuses, so a broken constitution
+        # does not quietly switch the check off.
+        return _deny(
+            f"Axiom: this write to {name} cannot be checked: {error} "
+            "Tell the user. The write can go ahead once the constitution is valid."
+        )
     if not broken:
         return ALLOW
     rules = "\n".join(f"  - {message}" for message in broken)
