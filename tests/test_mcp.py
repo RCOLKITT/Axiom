@@ -222,6 +222,9 @@ class TestCheckInvariant:
     def test_code_that_breaks_a_safety_rule_is_not_run(self, project: Path) -> None:
         (project / ".axiom").mkdir()
         (project / ".axiom" / "constitution.yaml").write_text(BANNED, encoding="utf-8")
+        (project / "axiom.toml").write_text(
+            "[verification]\nadversarial = true\n", encoding="utf-8"
+        )
         marker = project / "ran.txt"
         code = CORRECT_CODE + f"\nopen({str(marker)!r}, 'w').close()\n"
 
@@ -232,6 +235,10 @@ class TestCheckInvariant:
         assert report["code_was_run"] is False
         assert report["constitution_violations"]
         assert not marker.exists()
+        assert [item["what"] for item in report["not_assessed"]] == [
+            "the invariant",
+            "adversarial review",
+        ]
 
     def test_a_configured_model_review_is_reported_as_not_assessed(self, project: Path) -> None:
         (project / "axiom.toml").write_text(

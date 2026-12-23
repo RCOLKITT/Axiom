@@ -309,6 +309,13 @@ def check_invariant(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
             "code_was_run": False,
             "constitution_violations": banned,
             "results": [],
+            "not_assessed": [
+                {
+                    "what": "the invariant",
+                    "reason": "the code was not run: it breaks the constitution",
+                },
+                *_model_reviews_not_run(settings),
+            ],
         }
     check = _text(arguments, "check")
     description = _text(arguments, "description")
