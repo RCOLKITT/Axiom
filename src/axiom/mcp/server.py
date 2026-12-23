@@ -66,6 +66,11 @@ def _call_tool(root: Path, params: dict[str, Any]) -> dict[str, Any]:
     except (AxiomError, OSError, ValueError) as e:
         logger.warning("Tool call failed", tool=params["name"], error=str(e))
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+    except Exception as e:
+        # One bad call must not end the session for every later one.
+        logger.error("Tool call crashed", tool=params["name"], error=repr(e))
+        text = f"The tool failed unexpectedly ({type(e).__name__}: {e}). Check its arguments."
+        return {"content": [{"type": "text", "text": text}], "isError": True}
     text = json.dumps(payload, indent=2, default=repr)
     return {"content": [{"type": "text", "text": text}], "isError": False}
 
@@ -115,8 +120,9 @@ def handle_message(root: Path, message: Any) -> dict[str, Any] | None:
             ]
         }
     elif method == "tools/call":
-        if params.get("name") not in TOOLS:
-            return _error(request_id, INVALID_PARAMS, f"Unknown tool: {params.get('name')}")
+        name = params.get("name")
+        if not isinstance(name, str) or name not in TOOLS:
+            return _error(request_id, INVALID_PARAMS, f"Unknown tool: {name!r}")
         result = _call_tool(root, params)
     else:
         return _error(request_id, METHOD_NOT_FOUND, f"Method not found: {method}")

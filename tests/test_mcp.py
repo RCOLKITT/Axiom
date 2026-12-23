@@ -80,6 +80,7 @@ class TestProtocol:
         [
             (_request("no/such/method"), -32601),
             (_request("tools/call", {"name": "no_such_tool"}), -32602),
+            (_request("tools/call", {"name": []}), -32602),
             ({"jsonrpc": "2.0", "id": 1}, -32600),
             ([1, 2], -32600),
         ],
@@ -174,8 +175,75 @@ class TestVerifyFunction:
         assert is_error
         assert text
 
+    def test_a_malformed_spec_is_a_tool_error_and_not_a_crash(self, project: Path) -> None:
+        text = '{axiom: "0.1", metadata: null, intent: x, interface: {}}'
+
+        is_error, message = _call(project, "axiom_score_spec", spec_text=text)
+
+        assert is_error
+        assert message
+
+    def test_a_generated_file_that_links_outside_the_project_is_refused(
+        self, project: Path
+    ) -> None:
+        outside = project.parent / "outside.py"
+        outside.write_text(CORRECT_CODE, encoding="utf-8")
+        generated = project / "generated" / "clamp_percent.py"
+        generated.unlink()
+        generated.symlink_to(outside)
+
+        is_error, text = _call(project, "axiom_verify_function", spec_path=SPEC_PATH)
+
+        assert is_error
+        assert "outside the project" in text
+
+    def test_a_performance_limit_is_not_timed_and_is_reported(self, project: Path) -> None:
+        limited = SPEC_TEXT + "\nconstraints:\n  performance:\n    max_response_time_ms: 50\n"
+
+        _, report = _call(project, "axiom_verify_function", spec_text=limited, code=CORRECT_CODE)
+
+        assert report["outcome"] == "passed"
+        assert any("performance limit" in item["what"] for item in report["not_assessed"])
+
+    def test_findings_offered_for_a_decision_are_left_alone(self, project: Path) -> None:
+        offered = project / ".axiom-cache" / "findings" / "clamp_percent.json"
+        offered.parent.mkdir(parents=True)
+        offered.write_text("[]", encoding="utf-8")
+
+        _call(project, "axiom_verify_function", spec_path=SPEC_PATH, code=BUGGY_CODE)
+
+        assert offered.exists()
+
+
+BANNED = "generation:\n  banned_calls: [open]\n"
+
 
 class TestCheckInvariant:
+    def test_code_that_breaks_a_safety_rule_is_not_run(self, project: Path) -> None:
+        (project / ".axiom").mkdir()
+        (project / ".axiom" / "constitution.yaml").write_text(BANNED, encoding="utf-8")
+        marker = project / "ran.txt"
+        code = CORRECT_CODE + f"\nopen({str(marker)!r}, 'w').close()\n"
+
+        _, report = _call(
+            project, "axiom_check_invariant", spec_path=SPEC_PATH, code=code, check="output >= 0"
+        )
+
+        assert report["code_was_run"] is False
+        assert report["constitution_violations"]
+        assert not marker.exists()
+
+    def test_a_configured_model_review_is_reported_as_not_assessed(self, project: Path) -> None:
+        (project / "axiom.toml").write_text(
+            "[verification]\ncross_vendor = true\n", encoding="utf-8"
+        )
+
+        _, report = _call(
+            project, "axiom_check_invariant", spec_path=SPEC_PATH, check="output >= 0"
+        )
+
+        assert [item["what"] for item in report["not_assessed"]] == ["cross-vendor verification"]
+
     def test_an_expression_finds_a_counterexample(self, project: Path) -> None:
         _, report = _call(
             project,

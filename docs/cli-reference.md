@@ -549,8 +549,10 @@ claude mcp add axiom -- axiom mcp-server
 | `axiom_score_spec` | Scores how completely a spec pins down behaviour |
 | `axiom_suggest_spec` | Drafts a spec from Python code. Writes nothing |
 
-- Code can be passed as text, as a path, or left out to check the spec's generated file. Paths must be inside `--root` (default: the current directory).
-- The two verification tools run the code being checked, with the same isolation as `axiom verify`.
+- Code can be passed as text or as a path. The two verification tools check the spec's generated file when neither is given; `axiom_suggest_spec` needs one of them. Every file read must be inside `--root` (default: the current directory).
+- The two verification tools run the code being checked in a worker process with a deadline. Code that breaks a banned-call, banned-import or banned-text rule of the constitution is not run.
+- HTTP endpoint specs are refused and a performance limit is reported as not assessed, because both would run in the server's own process. Use `axiom verify` for them.
+- A check through the server leaves the findings `axiom verify` offered for a decision as they are.
 - No tool calls a model. If the project turns on the adversarial review or cross-vendor verification, the result lists them as not assessed.
 - Nothing is written to the ledger. Run `axiom verify` to record a result.
 

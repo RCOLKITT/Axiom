@@ -121,6 +121,7 @@ Known limits:
 - No tool calls a model, so the adversarial review and cross-vendor verification are reported as not assessed when the project turns them on
 - Nothing is written to the ledger; `axiom verify` is still the record
 - Verification runs the code being checked on the machine the server runs on, with the same isolation as `axiom verify` (a worker process with a deadline, not a sandbox)
+- HTTP endpoint specs are refused and performance limits are reported as not assessed, because both would run in the server's own process
 - No hook that checks every file write automatically; the agent decides when to call a tool
 
 ## Next: PreToolCall hook, Spec Kit integration, drift detection

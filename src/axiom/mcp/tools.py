@@ -18,7 +18,7 @@ import structlog
 from axiom.config import load_settings
 from axiom.config.settings import Settings
 from axiom.errors import AxiomError
-from axiom.gate import format_decision
+from axiom.gate import SAFETY_RULES, format_decision
 from axiom.infer.analyzer import analyze_python_file
 from axiom.infer.generator import generate_spec_from_function
 from axiom.scoring.completeness import score_spec
@@ -26,7 +26,7 @@ from axiom.spec import parse_spec_file
 from axiom.spec.models import Invariant, Spec
 from axiom.spec.parser import parse_spec
 from axiom.verify.coverage import outcome_of
-from axiom.verify.harness import verify_spec
+from axiom.verify.harness import constitution_decision, verify_spec
 from axiom.verify.models import CheckStatus, InvariantResult, VerificationResult
 from axiom.verify.property_runner import run_invariants
 
@@ -136,7 +136,44 @@ def _load_code(root: Path, arguments: dict[str, Any], spec: Spec, settings: Sett
             f"No code to check: {generated} does not exist. "
             "Pass 'code' or 'code_path', or run 'axiom build' first."
         )
-    return generated.read_text(encoding="utf-8")
+    return _inside(root, str(generated), "the spec's generated file").read_text(encoding="utf-8")
+
+
+def _require_bounded(spec: Spec) -> None:
+    """Refuse a spec whose checks would run in the server's own process.
+
+    Function specs run in a worker with a deadline. HTTP endpoint specs load
+    the code in-process, where code that never returns would stop the server
+    answering anything else.
+
+    Args:
+        spec: The spec to be checked.
+
+    Raises:
+        ToolInputError: If the spec is not a function spec.
+    """
+    if spec.is_fastapi:
+        raise ToolInputError(
+            f"'{spec.spec_name}' is an HTTP endpoint spec, which the MCP server does not run. "
+            "Run 'axiom verify' for it."
+        )
+
+
+def _model_reviews_not_run(settings: Settings) -> list[dict[str, str]]:
+    """List the model-backed reviews the project asks for, which no tool here runs.
+
+    Args:
+        settings: Axiom settings.
+
+    Returns:
+        One not-assessed item per review that is turned on.
+    """
+    reviews = (
+        (settings.verification.adversarial, "adversarial review"),
+        (settings.verification.cross_vendor, "cross-vendor verification"),
+    )
+    reason = "the MCP server does not call models; run 'axiom verify'"
+    return [{"what": name, "reason": reason} for enabled, name in reviews if enabled]
 
 
 def _invariant_report(result: InvariantResult) -> dict[str, Any]:
@@ -169,17 +206,7 @@ def _verification_report(result: VerificationResult, settings: Settings) -> dict
         The outcome, counts, each failure, the gate's lines and what was not assessed.
     """
     not_assessed = [asdict(item) for item in result.not_assessed]
-    for enabled, name in (
-        (settings.verification.adversarial, "adversarial review"),
-        (settings.verification.cross_vendor, "cross-vendor verification"),
-    ):
-        if enabled:
-            not_assessed.append(
-                {
-                    "what": name,
-                    "reason": "the MCP server does not call models; run 'axiom verify'",
-                }
-            )
+    not_assessed += _model_reviews_not_run(settings)
     failed_examples = [
         {
             "name": example.name,
@@ -230,8 +257,25 @@ def verify_function(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
     """
     settings = load_settings(root / "axiom.toml", search_parents=False)
     spec = _load_spec(root, arguments)
+    _require_bounded(spec)
     code = _load_code(root, arguments, spec, settings)
-    return _verification_report(verify_spec(spec, code, settings), settings)
+    # The performance check times the code in this process with no deadline, so
+    # it is left out here and reported as not assessed.
+    limit = spec.constraints.performance.max_response_time_ms
+    unmeasured = spec.model_copy(deep=True)
+    unmeasured.constraints.performance.max_response_time_ms = None
+    # This may be a draft: it must not withdraw findings 'axiom verify' offered.
+    report = _verification_report(
+        verify_spec(unmeasured, code, settings, keep_pending=True), settings
+    )
+    if limit is not None:
+        report["not_assessed"].append(
+            {
+                "what": f"the performance limit ({limit} ms)",
+                "reason": "the MCP server does not time code; run 'axiom verify'",
+            }
+        )
+    return report
 
 
 def check_invariant(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -251,7 +295,21 @@ def check_invariant(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
     """
     settings = load_settings(root / "axiom.toml", search_parents=False)
     spec = _load_spec(root, arguments)
+    _require_bounded(spec)
     code = _load_code(root, arguments, spec, settings)
+    # Code that breaks a safety rule of the constitution is not run, as in verification.
+    banned = [
+        finding.message
+        for finding in constitution_decision(spec, code, settings).blocking
+        if finding.rule in SAFETY_RULES
+    ]
+    if banned:
+        return {
+            "spec": spec.spec_name,
+            "code_was_run": False,
+            "constitution_violations": banned,
+            "results": [],
+        }
     check = _text(arguments, "check")
     description = _text(arguments, "description")
     if check is not None:
@@ -271,7 +329,12 @@ def check_invariant(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
         max_examples=settings.verification.hypothesis_max_examples,
         timeout=settings.verification.call_timeout_seconds,
     )
-    return {"spec": spec.spec_name, "results": [_invariant_report(r) for r in results]}
+    return {
+        "spec": spec.spec_name,
+        "code_was_run": True,
+        "results": [_invariant_report(r) for r in results],
+        "not_assessed": _model_reviews_not_run(settings),
+    }
 
 
 def score(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
