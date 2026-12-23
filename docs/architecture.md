@@ -17,7 +17,7 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 │  ├── axiom build     → Parse spec → Generate code → Cache           │
 │  ├── axiom verify    → Run every check against code, record result  │
 │  ├── axiom mcp-server→ The model-free checks, for coding agents     │
-│  └── axiom hook      → The same checks on every agent file write    │
+│  └── axiom hook      → The same checks when an agent writes a file  │
 └─────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼

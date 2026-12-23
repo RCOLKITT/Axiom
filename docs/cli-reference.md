@@ -613,7 +613,9 @@ claude mcp add axiom -- axiom mcp-server
 
 ### `axiom hook`
 
-Check every file a coding agent writes, without the agent having to ask. Works with Claude Code's hooks.
+Check the files a spec covers each time a coding agent writes one, without the agent having to ask. Works with Claude Code's hooks.
+
+Installing the hook does not by itself check every file. A spec covers `generated/<name>.py`; code elsewhere is checked only once it is mapped to a spec (below). A file no spec covers gets no check at all unless `check_all_python` is on, and then only the banned-rule check.
 
 ```bash
 axiom hook install [--root DIR] [--command "uv run axiom hook run"]
@@ -631,7 +633,8 @@ axiom hook run [--root DIR]      # called by Claude Code, with the event on stdi
 
 - a code file is verified against every spec that covers it: examples, invariants, constitution and quality gate;
 - a spec file is parsed, checked against the constitution's spec rules, and its code is verified against it. If they now disagree, the agent is told to rebuild or correct the spec;
-- a run that verified nothing is reported to the agent as NOT VERIFIED, with what was not assessed, and does not stop it.
+- a run that verified nothing is reported to the agent as NOT VERIFIED, with what was not assessed, and does not stop it. So is a spec with no code yet, and a pass that left a check out, such as a performance limit;
+- the hook answers within 100 seconds. If verification has not finished by then, it is stopped and the write is reported as NOT VERIFIED.
 
 A spec covers `generated/<name>.py`. To cover code that lives elsewhere, map it in `axiom.toml`:
 
@@ -645,9 +648,9 @@ check_all_python = false   # true: refuse banned calls, imports and text in any 
 
 - No model is called and nothing is written to the ledger. Run `axiom verify` to record a result.
 - Verification runs the written code in a worker process with a deadline, as `axiom verify` does. HTTP endpoint specs are not run and a performance limit is not timed; both are reported as not assessed.
-- A syntax error is not refused before the write, since a series of edits may pass through one. It fails the check after the write.
+- A syntax error is not refused before the write, since a series of edits may pass through one. In a file a spec covers it fails the check after the write. In a file checked only through `check_all_python` it is not reported at all.
 - If the constitution cannot be read, a write it would apply to is refused until it is fixed, and the check after a write shows the error to the user. If `axiom.toml` cannot be read, the hook shows the error to the user and does not block the agent.
-- The hook sees only the Write, Edit and MultiEdit tools. A file changed by a shell command is not checked; `axiom verify` and `axiom diff` in CI cover that.
+- The hook sees only the Write, Edit and MultiEdit tools. A file changed by a shell command is not checked. In CI, `axiom verify specs/` and `axiom diff specs/` cover generated files; for mapped code, run `axiom verify specs/parse_config.axiom --code src/utils/parse_config.py` for each mapping.
 - Per-target files that `build-all` writes under `generated/<language>/` are not covered.
 
 ### `axiom decisions`

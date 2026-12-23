@@ -15,6 +15,7 @@ Nothing here calls a model or writes to the ledger.
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from axiom.spec import parse_spec_file
 from axiom.spec.models import Spec
 from axiom.verify.coverage import Outcome
 from axiom.verify.harness import constitution_decision
+from axiom.verify.isolation import stop_all_workers
 
 logger = structlog.get_logger()
 
@@ -43,6 +45,8 @@ SETTINGS_FILE = Path(".claude") / "settings.json"
 HOOK_EVENTS = ("PreToolUse", "PostToolUse")
 HOOK_MATCHER = "Write|Edit|MultiEdit"
 HOOK_TIMEOUT_SECONDS = 120
+# The hook answers before the host's timeout, with room to start and to stop workers.
+ANSWER_DEADLINE_SECONDS = 100.0
 DEFAULT_COMMAND = "axiom hook run"
 # How an installed entry is recognised as Axiom's when installing again.
 HOOK_MARKER = "axiom hook run"
@@ -391,7 +395,7 @@ def _verify(root: Path, spec_file: Path, code_file: Path) -> tuple[str, list[str
 
     Returns:
         The outcome, and the lines describing it: failures for a failed run,
-        what was not assessed for a run that verified nothing, else nothing.
+        what was not assessed for any other run that left something out, else nothing.
     """
     spec_name, code_name = _relative(root, spec_file), _relative(root, code_file)
     try:
@@ -405,9 +409,11 @@ def _verify(root: Path, spec_file: Path, code_file: Path) -> tuple[str, list[str
     if outcome == Outcome.FAILED.value:
         header = f"{code_name} FAILED verification against {spec_name}:"
         return outcome, [header, *_failure_lines(report)]
+    gaps = "; ".join(f"{item['what']} ({item['reason']})" for item in report["not_assessed"])
     if outcome == Outcome.NOT_VERIFIED.value:
-        gaps = "; ".join(f"{item['what']} ({item['reason']})" for item in report["not_assessed"])
         return outcome, [f"{code_name} is NOT VERIFIED against {spec_name}: {gaps}"]
+    if gaps:
+        return outcome, [f"{code_name} passed {spec_name}, but not everything was assessed: {gaps}"]
     return outcome, []
 
 
@@ -440,7 +446,13 @@ def _after_spec_write(
         else []
     )
     notes: list[str] = []
-    for code_file in code_for_spec(root, settings, spec_file, spec):
+    code_files = code_for_spec(root, settings, spec_file, spec)
+    if not code_files:
+        notes.append(
+            f"{name} has no code yet, so nothing is verified against it. "
+            f"Run 'axiom build {name}' to generate it."
+        )
+    for code_file in code_files:
         outcome, lines = _verify(root, spec_file, code_file)
         if outcome == Outcome.FAILED.value:
             lines.append(
@@ -545,24 +557,85 @@ def handle_event(root: Path, raw: str) -> HookResponse:
     return ALLOW
 
 
+def handle_event_within(root: Path, raw: str, seconds: float) -> HookResponse:
+    """Answer one hook event before the agent host gives up on the hook.
+
+    The host stops a hook that runs past its timeout and the agent then hears
+    nothing. Each call into checked code has its own deadline, but a spec with
+    many checks can add up past the host's, so the whole answer has one too.
+
+    Args:
+        root: The project directory.
+        raw: The event as the agent host sent it.
+        seconds: How long the answer may take.
+
+    Returns:
+        The answer, or, when time runs out, a note that the write was not
+        verified. Checks still running are stopped.
+
+    Raises:
+        HookError: If the event is not a JSON object.
+        ConfigError: If axiom.toml or the constitution is not valid.
+    """
+    outcome: list[HookResponse | BaseException] = []
+
+    def answer() -> None:
+        try:
+            outcome.append(handle_event(root, raw))
+        except BaseException as error:  # Re-raised below, in the caller's thread.
+            outcome.append(error)
+
+    thread = threading.Thread(target=answer, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if not outcome:
+        stop_all_workers()
+        logger.warning("Agent write hook ran out of time", seconds=seconds)
+        if '"PostToolUse"' not in raw:
+            return ALLOW
+        note = (
+            f"Axiom: verification of this write did not finish within {seconds:g}s, so it is "
+            "NOT VERIFIED. Run 'axiom verify' on the spec to get the result."
+        )
+        output = {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}
+        return HookResponse(stdout=json.dumps(output))
+    result = outcome[0]
+    if isinstance(result, BaseException):
+        raise result
+    return result
+
+
+def _is_axiom_command(hook: Any) -> bool:
+    """Tell whether one hook command is the one an earlier install added.
+
+    Args:
+        hook: An item of a matcher entry's hooks list.
+
+    Returns:
+        True if it runs the Axiom hook.
+    """
+    return isinstance(hook, dict) and HOOK_MARKER in str(hook.get("command", ""))
+
+
 def _without_axiom(entries: list[Any]) -> list[Any]:
-    """Drop the hook entries an earlier install added.
+    """Drop the hook commands an earlier install added, and nothing else.
 
     Args:
         entries: The matcher entries for one event.
 
     Returns:
-        The entries that are not Axiom's.
+        The entries with Axiom's commands removed. An entry that held other
+        commands too keeps them; one left with no commands is dropped.
     """
     kept: list[Any] = []
     for entry in entries:
-        commands = entry.get("hooks", []) if isinstance(entry, dict) else []
-        ours = any(
-            isinstance(hook, dict) and HOOK_MARKER in str(hook.get("command", ""))
-            for hook in (commands if isinstance(commands, list) else [])
-        )
-        if not ours:
+        commands = entry.get("hooks") if isinstance(entry, dict) else None
+        if not isinstance(commands, list) or not any(map(_is_axiom_command, commands)):
             kept.append(entry)
+            continue
+        others = [hook for hook in commands if not _is_axiom_command(hook)]
+        if others:
+            kept.append({**entry, "hooks": others})
     return kept
 
 

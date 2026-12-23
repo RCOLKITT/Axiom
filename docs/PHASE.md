@@ -126,7 +126,7 @@ Known limits:
 
 ## Phase 11B Complete ✓ — Agent Write Hook
 
-`axiom hook` checks every file a coding agent writes, using Claude Code's PreToolUse and PostToolUse hooks for the Write, Edit and MultiEdit tools.
+`axiom hook` checks the files a spec covers each time a coding agent writes one, using Claude Code's PreToolUse and PostToolUse hooks for the Write, Edit and MultiEdit tools.
 
 - `src/axiom/hook.py` — reads the hook event, finds the specs a file belongs to, decides
   - Before a write: refuses new text that breaks a banned call, import or pattern, and any write to the ledger or the decisions file
@@ -140,7 +140,9 @@ Known limits:
 - Run in a live Claude Code session (2.1.357) for a failing Edit, a banned Write and a Write to the ledger. MultiEdit has not been exercised live
 - Sees only the Write, Edit and MultiEdit tools; a file changed by a shell command is not checked
 - No model calls and no ledger writes, as with the MCP server; HTTP endpoint specs are not run and performance limits are not timed
-- A syntax error is caught after the write, not before
+- A syntax error is caught after the write, not before, and only in a file a spec covers; `check_all_python` alone does not report one
+- A file no spec covers is not checked unless `check_all_python` is on, and then only for banned calls, imports and patterns
+- The hook answers within 100 seconds; verification still running then is stopped and reported as not verified, without partial results
 - If the constitution cannot be read, a write it would apply to is refused until it is fixed. If `axiom.toml` cannot be read, the error is shown to the user and the agent is not blocked
 - Per-target files under `generated/<language>/` are not covered
 - The MultiEdit input shape is handled as `edits: [{old_string, new_string, replace_all}]`; Claude Code's hook reference does not document that tool

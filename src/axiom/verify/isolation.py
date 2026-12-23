@@ -30,6 +30,22 @@ DEFAULT_CALL_TIMEOUT = 10.0
 
 _WORKER_SCRIPT = Path(__file__).with_name("_worker.py")
 
+# Every worker process that has been started and not yet closed.
+_LIVE_WORKERS: set[subprocess.Popen[bytes]] = set()
+
+
+def stop_all_workers() -> None:
+    """Kill every worker still running.
+
+    For a caller that has run out of time and will not wait for its checks:
+    a worker left behind could keep running the code it was given.
+    """
+    for process in list(_LIVE_WORKERS):
+        if process.poll() is None:
+            with contextlib.suppress(OSError):
+                process.kill()
+        _LIVE_WORKERS.discard(process)
+
 
 @dataclass(frozen=True)
 class CallOutcome:
@@ -126,6 +142,7 @@ class IsolatedFunction:
             stdout=subprocess.PIPE,
         )
         self._process = process
+        _LIVE_WORKERS.add(process)
         self._replies = queue.Queue()
         threading.Thread(target=_pump_replies, args=(process, self._replies), daemon=True).start()
 
@@ -194,6 +211,7 @@ class IsolatedFunction:
         process, self._process = self._process, None
         if process is None:
             return
+        _LIVE_WORKERS.discard(process)
         if process.poll() is None:
             process.kill()
         process.wait()

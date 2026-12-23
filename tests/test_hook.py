@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from axiom.hook import HookError, handle_event, install, proposed_text
+from axiom.hook import HookError, handle_event, handle_event_within, install, proposed_text
+from axiom.verify import isolation
 from tests.test_adversarial import BUGGY_CODE, CORRECT_CODE, SPEC_TEXT
 
 SPEC = "specs/clamp_percent.axiom"
@@ -100,6 +102,40 @@ class TestAfterWrite:
         response = handle_event(project, _event("PostToolUse", "Write", file_path=SPEC))
         assert response.exit_code == 2
         assert "breaks the project constitution" in response.stderr
+
+    def test_a_pass_that_left_a_check_out_says_so(self, project: Path) -> None:
+        (project / "axiom.toml").write_text(
+            "[verification]\nadversarial = true\n", encoding="utf-8"
+        )
+        response = handle_event(project, _event("PostToolUse", "Write", file_path=CODE))
+        assert response.exit_code == 0
+        context = json.loads(response.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "passed" in context and "adversarial review" in context
+
+    def test_a_new_spec_with_no_code_is_reported_as_unverified(self, project: Path) -> None:
+        (project / CODE).unlink()
+        response = handle_event(project, _event("PostToolUse", "Write", file_path=SPEC))
+        assert response.exit_code == 0
+        context = json.loads(response.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "has no code yet" in context and f"axiom build {SPEC}" in context
+
+    def test_verification_that_runs_out_of_time_is_reported_and_stopped(
+        self, project: Path
+    ) -> None:
+        slow = "import time\n\ndef clamp_percent(value: int) -> int:\n    time.sleep(30)\n    return 0\n"
+        (project / CODE).write_text(slow, encoding="utf-8")
+        started = time.monotonic()
+        event = _event("PostToolUse", "Write", file_path=CODE)
+        response = handle_event_within(project, event, 1.0)
+        assert time.monotonic() - started < 8
+        assert response.exit_code == 0
+        context = json.loads(response.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "did not finish" in context and "NOT VERIFIED" in context
+        assert not isolation._LIVE_WORKERS
+
+    def test_an_error_inside_the_time_limit_still_surfaces(self, project: Path) -> None:
+        with pytest.raises(HookError):
+            handle_event_within(project, "not json", 5.0)
 
     def test_a_spec_with_nothing_to_run_is_reported_as_not_verified(self, project: Path) -> None:
         bare = SPEC_TEXT.split("examples:")[0]
@@ -217,6 +253,18 @@ class TestInstall:
             assert len(ours) == 1
             assert ours[0]["matcher"] == "Write|Edit|MultiEdit"
             assert ours[0]["hooks"][0]["command"] == "uv run axiom hook run"
+
+    def test_install_keeps_another_command_that_shares_its_entry(self, project: Path) -> None:
+        install(project)
+        settings = project / ".claude" / "settings.json"
+        loaded = json.loads(settings.read_text(encoding="utf-8"))
+        added = {"type": "command", "command": "echo also"}
+        loaded["hooks"]["PostToolUse"][0]["hooks"].append(added)
+        settings.write_text(json.dumps(loaded), encoding="utf-8")
+        install(project)
+        entries = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
+        commands = [hook["command"] for entry in entries for hook in entry["hooks"]]
+        assert sorted(commands) == ["axiom hook run", "echo also"]
 
     def test_install_refuses_a_settings_file_it_cannot_read(self, project: Path) -> None:
         settings = project / ".claude" / "settings.json"

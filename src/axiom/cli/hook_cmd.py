@@ -52,7 +52,7 @@ def run(root: Path | None) -> None:
     file. After a write it verifies the specs the file belongs to and hands
     any failure back to the agent. No model is called and nothing is recorded.
     """
-    from axiom.hook import handle_event
+    from axiom.hook import ANSWER_DEADLINE_SECONDS, handle_event_within
     from axiom.mcp.server import reserve_stdout
 
     answer = reserve_stdout()
@@ -70,7 +70,7 @@ def run(root: Path | None) -> None:
     try:
         # The constitution, decisions and cache are found from the working directory.
         os.chdir(project)
-        response = handle_event(project, sys.stdin.read())
+        response = handle_event_within(project, sys.stdin.read(), ANSWER_DEADLINE_SECONDS)
     except AxiomError as error:
         # Exit code 1 shows the message to the user and lets the agent carry on.
         click.echo(f"Axiom hook could not check this write: {error}", file=report)
