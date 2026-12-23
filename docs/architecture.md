@@ -56,7 +56,8 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 Constitution (static, before any code runs)
    │  a banned call, import or pattern stops here: the code is not executed
    ▼
-Examples → Invariants (Hypothesis) → Performance      worker process with a deadline
+Examples → Invariants (Hypothesis)      worker process with a per-call deadline
+Performance limit, HTTP endpoint examples      in-process, no deadline
    ▼
 Adversarial review (optional, model proposes inputs; only a violated invariant counts)
    ▼
