@@ -54,6 +54,7 @@ def run(root: Path | None) -> None:
     """
     from axiom.hook import ANSWER_DEADLINE_SECONDS, handle_event_within
     from axiom.mcp.server import reserve_stdout
+    from axiom.verify.isolation import stop_all_workers
 
     answer = reserve_stdout()
     # On a failure the agent reads standard error. What the checked code prints
@@ -86,6 +87,7 @@ def run(root: Path | None) -> None:
         answer.flush()
     if response.stderr:
         click.echo(response.stderr, file=report)
+    stop_all_workers()
     sys.exit(response.exit_code)
 
 

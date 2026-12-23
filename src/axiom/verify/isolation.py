@@ -32,14 +32,19 @@ _WORKER_SCRIPT = Path(__file__).with_name("_worker.py")
 
 # Every worker process that has been started and not yet closed.
 _LIVE_WORKERS: set[subprocess.Popen[bytes]] = set()
+# Set once a caller has given up on its checks: no worker may start after that.
+_stopped = False
 
 
 def stop_all_workers() -> None:
-    """Kill every worker still running.
+    """Kill every worker still running and let no new one start in this process.
 
-    For a caller that has run out of time and will not wait for its checks:
-    a worker left behind could keep running the code it was given.
+    For a caller that has run out of time and is about to exit without waiting
+    for its checks. A worker left behind, or started by a check that is still
+    unwinding, could keep running the code it was given.
     """
+    global _stopped
+    _stopped = True
     for process in list(_LIVE_WORKERS):
         if process.poll() is None:
             with contextlib.suppress(OSError):
@@ -132,6 +137,8 @@ class IsolatedFunction:
             ValueError: If the code fails to load or does not load before the deadline.
         """
         self.close()
+        if _stopped:
+            raise ValueError("Verification was stopped before this check could run")
         sys_path = list(sys.path)
         if self._extra_path and self._extra_path.exists():
             sys_path.insert(0, str(self._extra_path.absolute()))

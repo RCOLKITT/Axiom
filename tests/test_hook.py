@@ -120,8 +120,10 @@ class TestAfterWrite:
         assert "has no code yet" in context and f"axiom build {SPEC}" in context
 
     def test_verification_that_runs_out_of_time_is_reported_and_stopped(
-        self, project: Path
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # Stopping is for a process about to exit; put the switch back afterwards.
+        monkeypatch.setattr(isolation, "_stopped", False)
         slow = "import time\n\ndef clamp_percent(value: int) -> int:\n    time.sleep(30)\n    return 0\n"
         (project / CODE).write_text(slow, encoding="utf-8")
         started = time.monotonic()
@@ -132,6 +134,9 @@ class TestAfterWrite:
         context = json.loads(response.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "did not finish" in context and "NOT VERIFIED" in context
         assert not isolation._LIVE_WORKERS
+        # The check that was abandoned cannot start another worker.
+        with pytest.raises(ValueError, match="stopped"):
+            isolation.IsolatedFunction(CORRECT_CODE, "clamp_percent", 5.0).start()
 
     def test_an_error_inside_the_time_limit_still_surfaces(self, project: Path) -> None:
         with pytest.raises(HookError):
