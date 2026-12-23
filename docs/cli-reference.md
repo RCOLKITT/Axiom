@@ -302,6 +302,61 @@ axiom new validate_password
 axiom new create_user --target python:fastapi
 ```
 
+### `axiom infer-all`
+
+Infer specs for every public function in a directory of Python files.
+
+```bash
+axiom infer-all <source_dir> [-o DIR] [--include-source] [--force] [--dry-run]
+```
+
+### `axiom create`
+
+Generate a spec from a natural-language description. Calls a model.
+
+```bash
+axiom create "<description>" [-n NAME] [-o PATH] [--build] [--verify]
+```
+
+`--verify` implies `--build`. Review the generated spec: its examples come from a model, not from you.
+
+### `axiom decompose`
+
+Break a larger requirement into several specs with dependencies. Calls a model.
+
+```bash
+axiom decompose "<requirement>" [-o DIR] [--dry-run] [--build]
+axiom decompose --file requirements/auth.md
+```
+
+### `axiom build-all`
+
+Generate code for several targets from one spec.
+
+```bash
+axiom build-all <spec_path> [-t TARGET]... [-o DIR] [-f]
+```
+
+`-t` can be repeated, for example `-t python:function -t typescript:function`. The default is every supported target.
+
+### `axiom diff`
+
+Detect generated code that was edited by hand, by comparing it with the cache. Exits 1 if any file differs.
+
+```bash
+axiom diff <spec_path> [--show-diff] [-q]
+```
+
+### `axiom sync`
+
+Suggest spec changes that match edits made to generated code.
+
+```bash
+axiom sync <spec_path> [--apply] [--show-code-diff]
+```
+
+Without `--apply`, nothing is written.
+
 ### `axiom cache`
 
 Manage the generation cache.
@@ -661,6 +716,9 @@ run_examples = true
 run_invariants = true
 hypothesis_max_examples = 100
 call_timeout_seconds = 10.0  # deadline for each call into generated code
+enable_ledger = true          # record every verification in .axiom/ledger.jsonl
+adversarial = false           # run the adversarial review on every verify
+cross_vendor = false          # run cross-vendor verification on every verify
 
 [security]
 enable_secret_scan = true

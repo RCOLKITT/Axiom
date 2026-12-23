@@ -19,6 +19,12 @@ Or with uv:
 uv pip install axiom-spec
 ```
 
+> **Version note:** `axiom-spec` 0.1.0 on PyPI predates the verification ledger, adversarial review, cross-vendor verification, constitution, quality gate, coverage reporting, false-positive decisions and the MCP server. Until a newer release is published, install from GitHub to get them:
+>
+> ```bash
+> pip install git+https://github.com/RCOLKITT/Axiom
+> ```
+
 ## Setup
 
 ### 1. Set your API key
@@ -230,7 +236,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install axiom-spec
+      - run: pip install git+https://github.com/RCOLKITT/Axiom
       - run: axiom verify specs/
 ```
 
@@ -278,3 +284,15 @@ Axiom uses [Hypothesis](https://hypothesis.readthedocs.io/) to verify invariants
 - [Spec Format Reference](spec-format.md) - Full spec syntax
 - [CLI Reference](cli-reference.md) - All available commands
 - [Examples](../specs/examples/) - More spec examples
+
+## Going Further
+
+Examples and invariants are the first layer. Once they pass, the [CLI Reference](cli-reference.md) covers the rest:
+
+- `axiom verify --adversarial` and `--cross-vendor` have a model try to break the code or write independent tests.
+- `axiom constitution init` writes project-wide rules, including the quality gate.
+- `axiom decisions` records findings a person accepted as false positives.
+- `axiom ledger show` lists every recorded verification; `axiom ledger verify` checks the record was not edited.
+- `axiom mcp-server` lets a coding agent run the checks while it writes code.
+
+A run reports PASSED, FAILED or NOT VERIFIED, and lists what was asked for but never checked.

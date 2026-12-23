@@ -1,9 +1,12 @@
 # Axiom v1.0 Production Roadmap
 
+> This checklist was written at Phase 7. For what is built now, see [PHASE.md](PHASE.md). The items below are ticked only where the repository shows them done; the rest have not been re-examined.
+
 ## Current State
-- **Phase 7 Complete**: Developer productivity features (watch, interactive failures, auto-fix, spec inference)
-- **Phase 8 In Progress**: Self-hosting at 1.1% (8 dogfood specs, 3 integrated)
-- **258 tests passing**, mypy clean, ruff clean
+- **Phases 1–10 complete.** Phase 9 added the verification ledger, adversarial review and cross-vendor verification. Phase 10 added the constitution, quality gate, coverage reporting and false-positive decisions.
+- **Phase 11 in progress**: the MCP server is built. Still to come: an automatic check on every agent file write, Spec Kit integration, drift detection.
+- **626 tests passing**, mypy clean, ruff clean
+- `axiom-spec` 0.1.0 is on PyPI and predates Phases 9–11. A new release is not yet published.
 
 ---
 
@@ -15,9 +18,9 @@
 **Owner:** TBD
 **Effort:** 1 day
 
-- [ ] `.github/workflows/ci.yml` — test, mypy, ruff on every PR
-- [ ] `.github/workflows/release.yml` — publish to PyPI on tag
-- [ ] Badge in README showing CI status
+- [x] `.github/workflows/ci.yml` — test, mypy, ruff on every PR
+- [x] `.github/workflows/release.yml` — publish to PyPI on tag
+- [x] Badge in README showing CI status
 
 **Done when:** PRs are gated by passing tests
 
@@ -27,10 +30,10 @@
 **Owner:** TBD
 **Effort:** 0.5 day
 
-- [ ] Finalize `pyproject.toml` metadata (author, license, classifiers)
-- [ ] Choose package name: `axiom-spec` (axiom is taken)
+- [x] Finalize `pyproject.toml` metadata (author, license, classifiers)
+- [x] Choose package name: `axiom-spec` (axiom is taken)
 - [ ] Test publish to TestPyPI
-- [ ] Publish v0.1.0 to PyPI
+- [x] Publish v0.1.0 to PyPI
 
 **Done when:** `pip install axiom-spec && axiom --help` works
 
@@ -40,10 +43,10 @@
 **Owner:** TBD
 **Effort:** 2 days
 
-- [ ] `docs/getting-started.md` — 15-minute install → first build walkthrough
-- [ ] `docs/spec-format.md` — Complete .axiom format reference
-- [ ] `docs/cli-reference.md` — All commands with examples
-- [ ] Update `README.md` with badges, quickstart, philosophy
+- [x] `docs/getting-started.md` — 15-minute install → first build walkthrough
+- [x] `docs/spec-format.md` — Complete .axiom format reference
+- [x] `docs/cli-reference.md` — All commands with examples
+- [x] Update `README.md` with badges, quickstart, philosophy
 - [ ] `docs/examples/` — Annotated example specs
 
 **Done when:** New user can go from zero to successful `axiom build` in <15 min
