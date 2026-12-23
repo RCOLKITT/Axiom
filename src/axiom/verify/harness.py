@@ -197,6 +197,7 @@ def verify_spec(
     spec: Spec,
     code: str,
     settings: Settings,
+    keep_pending: bool = False,
 ) -> VerificationResult:
     """Verify generated code against a spec.
 
@@ -210,6 +211,9 @@ def verify_spec(
         spec: The parsed spec.
         code: The generated code.
         settings: Axiom settings.
+        keep_pending: Leave the findings offered for a decision as they are. For
+            a check of draft code, which must not withdraw what an earlier
+            verification offered a person.
 
     Returns:
         VerificationResult with all check results.
@@ -223,7 +227,8 @@ def verify_spec(
     logger.info("Starting verification", spec=spec.spec_name, language=language)
 
     # Findings offered for a decision belong to the previous run of this spec.
-    clear_pending(settings.get_cache_dir(), spec.spec_name)
+    if not keep_pending:
+        clear_pending(settings.get_cache_dir(), spec.spec_name)
 
     # Code that breaks a banned-call, banned-import or banned-text rule is not run:
     # the rule may be there to keep exactly that code from executing. Other rules

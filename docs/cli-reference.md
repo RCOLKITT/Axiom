@@ -531,6 +531,31 @@ Below the results, "Not assessed" lists what was asked for but never checked, wi
 - `axiom verify <dir>` counts specs with no generated code separately as not verified, and fails if any spec could not be verified because of an error.
 - The ledger records how many items were not assessed, and marks an entry where no check ran with ⊘.
 
+### `axiom mcp-server`
+
+Start a Model Context Protocol server on stdio, so a coding agent can check code against specs while it works.
+
+```bash
+axiom mcp-server [--root DIR]
+
+# Claude Code
+claude mcp add axiom -- axiom mcp-server
+```
+
+| Tool | What it does |
+|------|--------------|
+| `axiom_verify_function` | Runs a spec's examples and invariants, the constitution and the quality gate against code. Reports passed, failed or not verified, each failure, and what was not assessed |
+| `axiom_check_invariant` | Tests one invariant, from the spec or given as an expression, and returns a counterexample if it finds one |
+| `axiom_score_spec` | Scores how completely a spec pins down behaviour |
+| `axiom_suggest_spec` | Drafts a spec from Python code. Writes nothing |
+
+- Code can be passed as text or as a path. The two verification tools check the spec's generated file when neither is given; `axiom_suggest_spec` needs one of them. Every file read must be inside `--root` (default: the current directory).
+- The two verification tools run the code being checked in a worker process with a deadline. Code that breaks a banned-call, banned-import or banned-text rule of the constitution is not run.
+- HTTP endpoint specs are refused and a performance limit is reported as not assessed, because both would run in the server's own process. Use `axiom verify` for them.
+- A check through the server leaves the findings `axiom verify` offered for a decision as they are.
+- No tool calls a model. If the project turns on the adversarial review or cross-vendor verification, the result lists them as not assessed.
+- Nothing is written to the ledger. Run `axiom verify` to record a result.
+
 ### `axiom decisions`
 
 Accept findings that are false positives. The adversarial review and the cross-vendor tests are written by a model, so a finding can be wrong: an input outside the intended domain, or an expectation the spec never stated. Accept it once, with a reason, and it stops failing the spec.

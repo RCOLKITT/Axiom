@@ -194,6 +194,7 @@ This ensures:
 | `axiom stats` | Show project statistics |
 | `axiom cache list/clear` | Manage generation cache |
 | `axiom doctor` | Check system configuration |
+| `axiom mcp-server` | Offer verification to coding agents over MCP |
 
 See [CLI Reference](docs/cli-reference.md) for all options.
 
@@ -204,6 +205,7 @@ See [CLI Reference](docs/cli-reference.md) for all options.
 - **Deterministic caching**: Same spec = same code, instant rebuilds
 - **Spec inference**: Generate specs from existing Python functions
 - **IDE support**: VS Code extension with LSP
+- **MCP server**: Coding agents verify code against specs as they write it (`claude mcp add axiom -- axiom mcp-server`)
 - **Watch mode**: Auto-rebuild on spec changes
 - **Self-hosting**: 51 functions in Axiom itself are spec-driven
 
