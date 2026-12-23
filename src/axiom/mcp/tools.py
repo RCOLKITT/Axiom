@@ -172,7 +172,7 @@ def _model_reviews_not_run(settings: Settings) -> list[dict[str, str]]:
         (settings.verification.adversarial, "adversarial review"),
         (settings.verification.cross_vendor, "cross-vendor verification"),
     )
-    reason = "the MCP server does not call models; run 'axiom verify'"
+    reason = "this check does not call models; run 'axiom verify'"
     return [{"what": name, "reason": reason} for enabled, name in reviews if enabled]
 
 
@@ -272,7 +272,7 @@ def verify_function(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
         report["not_assessed"].append(
             {
                 "what": f"the performance limit ({limit} ms)",
-                "reason": "the MCP server does not time code; run 'axiom verify'",
+                "reason": "this check does not time code; run 'axiom verify'",
             }
         )
     return report

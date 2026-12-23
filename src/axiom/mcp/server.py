@@ -10,7 +10,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, TextIO
 
 import structlog
 
@@ -153,6 +153,23 @@ def serve(root: Path, reader: IO[str], writer: IO[str]) -> None:
             writer.flush()
 
 
+def reserve_stdout() -> TextIO:
+    """Keep standard output for this program's own messages.
+
+    Anything the checked code, its worker processes or the logger would print
+    to standard output goes to standard error from here on.
+
+    Returns:
+        A stream that still writes to the original standard output.
+    """
+    reserved = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
+    sys.stdout.flush()
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    sys.stdout = sys.stderr
+    structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
+    return reserved
+
+
 def serve_stdio(root: Path) -> None:
     """Serve on this process's standard input and output.
 
@@ -163,11 +180,7 @@ def serve_stdio(root: Path) -> None:
     Args:
         root: The project directory tools may read from.
     """
-    protocol_out = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
-    sys.stdout.flush()
-    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    sys.stdout = sys.stderr
-    structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
+    protocol_out = reserve_stdout()
     # The project's constitution, decisions and cache are found from the working directory.
     os.chdir(root)
     serve(Path.cwd(), sys.stdin, protocol_out)

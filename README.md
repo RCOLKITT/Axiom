@@ -189,6 +189,12 @@ Examples and property tests are evidence, not proof. For invariants that can be 
 claude mcp add axiom -- axiom mcp-server
 ```
 
+`axiom hook install` goes one step further for Claude Code: files a spec covers are checked on every Write and Edit, without the agent having to ask. A write that breaks a banned rule of the constitution is refused before it reaches the disk, and code that fails its spec is handed straight back with the counterexample. A spec covers its generated file; code elsewhere is covered once it is mapped to a spec in `axiom.toml`. Changes made by shell commands are not seen.
+
+```bash
+axiom hook install
+```
+
 ## CI/CD Integration
 
 Add verification to your pipeline:
@@ -239,6 +245,7 @@ A spec whose checks did not run is reported as NOT VERIFIED and does not fail th
 | `axiom prove <spec>` | Check invariants with an SMT solver |
 | `axiom diff <spec>` | Detect hand-edited generated code |
 | `axiom mcp-server` | Offer verification to coding agents over MCP |
+| `axiom hook install` | Check spec-covered files as a coding agent writes them (Claude Code) |
 
 See [CLI Reference](docs/cli-reference.md) for all options.
 
@@ -298,7 +305,8 @@ Axiom is in active development:
 - ✅ Verification ledger, adversarial review, cross-vendor verification
 - ✅ Constitution, quality gate, coverage reporting, false-positive decisions
 - ✅ MCP server (stdio)
-- ⏳ Automatic check on every agent file write, Spec Kit integration, drift detection
+- ✅ Hook that checks spec-covered files as a coding agent writes them (Claude Code)
+- ⏳ Spec Kit integration, drift detection
 
 The model-backed reviews are covered by tests with mocked models; treat them as early.
 
