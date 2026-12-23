@@ -15,7 +15,8 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 │  CLI Commands                                                        │
 │  ├── axiom init      → Scaffold new project                         │
 │  ├── axiom build     → Parse spec → Generate code → Cache           │
-│  └── axiom verify    → Run examples + invariants against code       │
+│  ├── axiom verify    → Run every check against code, record result  │
+│  └── axiom mcp-server→ The model-free checks, for coding agents     │
 └─────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -47,6 +48,27 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+## Verification Layers
+
+`axiom verify` runs these in order. Each produces findings; the quality gate decides.
+
+```
+Constitution (static, before any code runs)
+   │  a banned call, import or pattern stops here: the code is not executed
+   ▼
+Examples → Invariants (Hypothesis) → Performance      worker process with a deadline
+   ▼
+Adversarial review (optional, model proposes inputs; only a violated invariant counts)
+   ▼
+Cross-vendor verification (optional, another vendor's model writes tests from the spec)
+   ▼
+Quality gate: accepted false positives set aside → exemptions → severity allowances
+   ▼
+Outcome: PASSED | FAILED | NOT VERIFIED, plus what was not assessed
+   ▼
+Ledger: one hash-chained entry per verification (.axiom/ledger.jsonl)
+```
+
 ## Module Responsibilities
 
 ### `src/axiom/spec/` — Spec Parsing
@@ -55,8 +77,8 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 |--------|----------------|
 | `models.py` | Pydantic models for spec IR (intermediate representation) |
 | `parser.py` | YAML parsing → Pydantic models, strict validation |
-| `validator.py` | Semantic validation (beyond syntax) |
-| `resolver.py` | Dependency resolution between specs (Phase 3+) |
+| `resolver.py` | Dependency resolution between specs |
+| `composition.py` | Spec inheritance (`extends`) |
 
 ### `src/axiom/codegen/` — Code Generation
 
@@ -65,7 +87,6 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 | `prompt_builder.py` | Construct LLM prompts from spec IR |
 | `generator.py` | Call LLM, extract code, handle retries |
 | `post_processor.py` | Format code, add imports, lint |
-| `models.py` | Model selection and configuration |
 
 ### `src/axiom/verify/` — Verification
 
@@ -75,7 +96,28 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 | `example_runner.py` | Execute I/O examples against generated code |
 | `property_runner.py` | Run Hypothesis property-based tests |
 | `strategies.py` | Map spec types to Hypothesis strategies |
+| `isolation.py`, `_worker.py` | Run generated code in a worker process with a per-call deadline |
+| `adversarial.py` | Model proposes breaking inputs; Axiom runs them and keeps only real violations |
+| `cross_vendor.py` | A model from another vendor writes tests from the spec alone |
+| `coverage.py` | Decide PASSED / FAILED / NOT VERIFIED and list what was not assessed |
+| `ledger.py` | Append-only, hash-chained record of every verification |
+| `formal.py` | Check invariants with an SMT solver (`axiom prove`) |
 | `reporter.py` | Format and display verification results |
+
+### Top-level modules — Policy
+
+| Module | Responsibility |
+|--------|----------------|
+| `constitution.py` | Project-wide rules in `.axiom/constitution.yaml`, checked without a model |
+| `gate.py` | Severity of each finding, allowances, exemptions; the pass/fail decision |
+| `decisions.py` | Findings a person accepted as false positives (`.axiom/decisions.jsonl`) |
+
+### `src/axiom/mcp/` — MCP Server
+
+| Module | Responsibility |
+|--------|----------------|
+| `server.py` | JSON-RPC over stdio: initialize, tools/list, tools/call |
+| `tools.py` | Verify, check one invariant, score a spec, draft a spec. No model calls, no ledger writes |
 
 ### `src/axiom/cache/` — Caching
 
@@ -92,6 +134,9 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 | `init_cmd.py` | `axiom init` — scaffold new project |
 | `build_cmd.py` | `axiom build` — generate code from spec |
 | `verify_cmd.py` | `axiom verify` — run verification suite |
+| `ledger_cmd.py`, `constitution_cmd.py`, `decisions_cmd.py`, `mcp_cmd.py` | The commands for the modules above |
+
+Other packages: `security/` (secret scan, provenance), `sandbox/` (Docker or subprocess execution), `scoring/`, `infer/`, `lint/`, `evolution/`, `escape/`, `targets/` (Python, TypeScript), `lsp/`.
 
 ## Data Flow: `axiom build`
 
@@ -100,17 +145,21 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 3. **Prompt Build**: Convert `SpecModel` → structured LLM prompt
 4. **Generate**: Call LLM API, extract code from response
 5. **Post-Process**: Format with ruff, add imports
-6. **Verify** (if `--verify`): Run examples + invariants
+6. **Verify** (if `--verify`): Constitution, examples, invariants, optional model reviews, quality gate. A failure feeds the next generation attempt
 7. **Cache Store**: Save to `.axiom-cache/` with content-hash key
 8. **Write Output**: Save to `generated/`
 
 ## Data Flow: `axiom verify`
 
 1. **Parse**: Load `.axiom` file → `SpecModel`
-2. **Load Code**: Import generated module from `generated/`
-3. **Run Examples**: For each example, call function, assert output
-4. **Run Invariants**: For each invariant with `check`, run Hypothesis
-5. **Report**: Aggregate results, format output
+2. **Load Code**: Read the generated file from `generated/`
+3. **Constitution**: Check the spec and code against project rules. Code that breaks a safety rule is not run
+4. **Run Examples**: For each example, call the function in a worker process, compare output
+5. **Run Invariants**: For each invariant with `check`, run Hypothesis
+6. **Model Reviews** (if asked): Adversarial review, cross-vendor verification
+7. **Gate**: Set aside accepted false positives, apply exemptions and allowances, decide
+8. **Report**: PASSED, FAILED or NOT VERIFIED, with everything that was not assessed
+9. **Record**: Append the result to the ledger
 
 ## Key Design Decisions
 
@@ -136,6 +185,19 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 - Automatic shrinking finds minimal failing inputs
 - Well-maintained, widely used in Python ecosystem
 - Integrates cleanly with pytest
+
+### Why Does the Model Never Decide?
+- A model proposing an input, or writing a test, is a source of candidates
+- Axiom runs each one; only an executed, observed failure is a finding
+- A person can accept a finding as a false positive, with a reason that is kept
+
+### Why NOT VERIFIED?
+- A run where no check executed is not a pass
+- Reporting it separately, with the list of what was not assessed, keeps "verified" meaningful
+
+### Why a Hash-Chained Ledger?
+- Each entry includes the hash of the one before, so an edit or deletion is detectable
+- It can be committed, giving a reviewable history of what was verified and how
 
 ## Error Handling Strategy
 

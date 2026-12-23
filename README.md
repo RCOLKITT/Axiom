@@ -7,11 +7,11 @@
 
 **Verified AI-generated code.**
 
-Axiom compiles `.axiom` specification files into verified Python code using LLMs. Write executable specs with examples and invariants — Axiom generates code that provably satisfies them.
+Axiom compiles `.axiom` specification files into verified Python code using LLMs. Write executable specs with examples and invariants. Axiom generates code, runs every check against it, and records what passed, what failed and what was never checked.
 
 ## The Problem
 
-AI-generated code is fast but untrustworthy. 45% of developers say debugging AI output takes longer than writing it manually. The issue isn't generating code — it's knowing the code is correct.
+AI-generated code is fast to produce and hard to trust. Generating it is no longer the problem. Knowing whether it is correct is.
 
 ## The Solution
 
@@ -42,6 +42,12 @@ axiom init
 axiom new validate_email
 axiom build specs/validate_email.axiom --verify
 ```
+
+> **Version note:** `axiom-spec` 0.1.0 on PyPI predates the verification ledger, adversarial review, cross-vendor verification, constitution, quality gate, coverage reporting, false-positive decisions and the MCP server. Until a newer release is published, install from GitHub to get them:
+>
+> ```bash
+> pip install git+https://github.com/RCOLKITT/Axiom
+> ```
 
 ## Two Workflows
 
@@ -152,6 +158,37 @@ axiom score specs/validate_email.axiom
 # Missing: error case for empty string
 ```
 
+## What "Verified" Means
+
+A passing run is a claim, so Axiom says exactly what the claim covers.
+
+| Layer | What it does | Command or file |
+|-------|--------------|-----------------|
+| **Examples and invariants** | Runs the spec's input/output examples and tests each invariant with generated inputs | `axiom verify` |
+| **Adversarial review** | A model proposes inputs meant to break the code. Axiom runs them; only an input that actually violates an invariant counts | `axiom verify --adversarial` |
+| **Cross-vendor verification** | A model from a different vendor writes tests from the spec alone, without seeing the code | `axiom verify --cross-vendor` |
+| **Constitution** | Project-wide rules checked without a model: banned calls and imports, required type hints, minimum examples per spec | `.axiom/constitution.yaml` |
+| **Quality gate** | Decides pass or fail from every finding, by severity, with dated exemptions | `gate:` in the constitution |
+| **Coverage honesty** | Reports PASSED, FAILED or NOT VERIFIED, and lists everything that was asked for but never checked | every `axiom verify` |
+| **False-positive memory** | A person accepts a model-raised finding once, with a reason, and it stops failing the spec | `axiom decisions` |
+| **Verification ledger** | Appends every result to a hash-chained log that shows if it was edited | `axiom ledger` |
+
+```bash
+axiom verify specs/validate_email.axiom --adversarial --cross-vendor
+axiom ledger show
+axiom ledger verify
+```
+
+Examples and property tests are evidence, not proof. For invariants that can be stated formally, `axiom prove` checks them with an SMT solver.
+
+### Inside a Coding Agent
+
+`axiom mcp-server` offers the checks that need no model to any agent that speaks the Model Context Protocol, so code is verified as it is written:
+
+```bash
+claude mcp add axiom -- axiom mcp-server
+```
+
 ## CI/CD Integration
 
 Add verification to your pipeline:
@@ -169,14 +206,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install axiom-spec
+      - run: pip install git+https://github.com/RCOLKITT/Axiom
       - run: axiom verify specs/
 ```
 
-This ensures:
-- All specs pass after code changes
-- AI-regenerated code meets the contract
-- No silent behavior changes slip through
+This checks that:
+- Every spec's examples and invariants still pass after a code change
+- Regenerated code meets the same contract
+- The run fails if a spec fails or could not be verified because of an error
+
+A spec whose checks did not run is reported as NOT VERIFIED and does not fail the run on its own. To make missing checks fail, set `min_examples` or `require_invariants` in the constitution.
 
 ## All Commands
 
@@ -194,13 +233,21 @@ This ensures:
 | `axiom stats` | Show project statistics |
 | `axiom cache list/clear` | Manage generation cache |
 | `axiom doctor` | Check system configuration |
+| `axiom ledger show/verify` | Inspect the verification ledger |
+| `axiom constitution init/check` | Manage project-wide rules |
+| `axiom decisions pending/accept/revoke` | Accept findings that are false positives |
+| `axiom prove <spec>` | Check invariants with an SMT solver |
+| `axiom diff <spec>` | Detect hand-edited generated code |
 | `axiom mcp-server` | Offer verification to coding agents over MCP |
 
 See [CLI Reference](docs/cli-reference.md) for all options.
 
 ## Features
 
-- **Property-based testing**: Invariants verified with [Hypothesis](https://hypothesis.readthedocs.io/)
+- **Layered verification**: Adversarial review, cross-vendor tests, constitution rules and a quality gate on top of examples and invariants
+- **Honest reporting**: NOT VERIFIED is a separate outcome, and every run lists what was not checked
+- **Tamper-evident ledger**: Hash-chained record of every verification
+- **Property-based testing: Invariants verified with [Hypothesis](https://hypothesis.readthedocs.io/)
 - **Multi-target support**: Python functions, FastAPI endpoints, TypeScript
 - **Deterministic caching**: Same spec = same code, instant rebuilds
 - **Spec inference**: Generate specs from existing Python functions
@@ -233,7 +280,7 @@ hypothesis_max_examples = 100
 
 Traditional development treats code as source of truth. Documentation drifts, tests become stale, intent is lost.
 
-Axiom inverts this: **specifications are source of truth**. Code is a verified artifact that can be regenerated anytime. When you change a spec, you change the contract. When you regenerate, you get code that provably satisfies it.
+Axiom inverts this: **specifications are source of truth**. Code is a verified artifact that can be regenerated anytime. When you change a spec, you change the contract. When you regenerate, the new code has to pass the same checks before it is accepted.
 
 This isn't "AI-assisted coding" — it's verified AI-generated code.
 
@@ -248,16 +295,24 @@ Axiom is in active development:
 - ✅ TypeScript support
 - ✅ IDE integration (VS Code)
 - ✅ Self-hosting (51 spec-driven functions)
+- ✅ Verification ledger, adversarial review, cross-vendor verification
+- ✅ Constitution, quality gate, coverage reporting, false-positive decisions
+- ✅ MCP server (stdio)
+- ⏳ Automatic check on every agent file write, Spec Kit integration, drift detection
+
+The model-backed reviews are covered by tests with mocked models; treat them as early.
 
 ## Documentation
 
 - [Getting Started](docs/getting-started.md) - Installation and first spec
 - [Spec Format Reference](docs/spec-format.md) - Complete YAML syntax
 - [CLI Reference](docs/cli-reference.md) - All commands and options
+- [Architecture](docs/architecture.md) - How the pieces fit together
+- [Current Phase](docs/PHASE.md) - What is built, with known limits
 
 ## Contributing
 
-Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+Contributions welcome. Open an issue or a pull request. Before submitting, run `uv run pytest`, `uv run mypy src/` and `uv run ruff check src/ tests/`.
 
 ## License
 
