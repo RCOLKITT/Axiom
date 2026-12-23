@@ -26,6 +26,7 @@ from axiom.cli.decompose_cmd import decompose
 from axiom.cli.diff_cmd import diff
 from axiom.cli.doctor_cmd import doctor
 from axiom.cli.explain_cmd import explain
+from axiom.cli.hook_cmd import hook
 from axiom.cli.infer_cmd import infer, infer_all
 from axiom.cli.init_cmd import init
 from axiom.cli.ledger_cmd import ledger
@@ -129,6 +130,7 @@ cli.add_command(doctor)
 cli.add_command(stats)
 cli.add_command(explain)
 cli.add_command(score_command, name="score")
+cli.add_command(hook)
 cli.add_command(mcp_server)
 
 

@@ -122,9 +122,30 @@ Known limits:
 - Nothing is written to the ledger; `axiom verify` is still the record
 - Verification runs the code being checked on the machine the server runs on, with the same isolation as `axiom verify` (a worker process with a deadline, not a sandbox)
 - HTTP endpoint specs are refused and performance limits are reported as not assessed, because both would run in the server's own process
-- No hook that checks every file write automatically; the agent decides when to call a tool
+- The agent decides when to call a tool; the hook below checks every write without being asked
 
-## Next: PreToolCall hook, Spec Kit integration, drift detection
+## Phase 11B Complete ✓ — Agent Write Hook
+
+`axiom hook` checks every file a coding agent writes, using Claude Code's PreToolUse and PostToolUse hooks for the Write, Edit and MultiEdit tools.
+
+- `src/axiom/hook.py` — reads the hook event, finds the specs a file belongs to, decides
+  - Before a write: refuses new text that breaks a banned call, import or pattern, and any write to the ledger or the decisions file
+  - After a write: verifies code against every spec that covers it; parses a written spec, checks it against the constitution and verifies its code. A failure goes back to the agent (exit code 2); a run that verified nothing is reported as context
+- `src/axiom/cli/hook_cmd.py` — `axiom hook run` (called by the agent host) and `axiom hook install` (adds the entries to `.claude/settings.json`, keeping everything else)
+- `[hook.code]` in `axiom.toml` maps code outside `generated/` to its spec; `check_all_python` extends the banned-rule check to every Python file an agent writes
+- The agent reads only the report: what checked code prints and routine log lines are kept out of it
+
+Known limits:
+- Claude Code only. Other agents' hook formats are not handled
+- Tested by feeding it hook events, in-process and as a command. Not yet run inside a live Claude Code session
+- Sees only the Write, Edit and MultiEdit tools; a file changed by a shell command is not checked
+- No model calls and no ledger writes, as with the MCP server; HTTP endpoint specs are not run and performance limits are not timed
+- A syntax error is caught after the write, not before
+- If `axiom.toml` or the constitution cannot be read, the error is shown to the user and the agent is not blocked
+- Per-target files under `generated/<language>/` are not covered
+- The MultiEdit input shape is handled as `edits: [{old_string, new_string, replace_all}]`; Claude Code's hook reference does not document that tool
+
+## Next: Spec Kit integration, drift detection
 
 ---
 

@@ -92,6 +92,20 @@ class SecuritySettings(BaseModel):
     enable_provenance: bool = True
 
 
+class HookSettings(BaseModel):
+    """Settings for the agent write hook.
+
+    Attributes:
+        code: Code files outside the generated directory that a spec covers,
+            as code path to spec path, both relative to the project.
+        check_all_python: Check every Python file an agent writes against the
+            constitution's banned calls, imports and patterns.
+    """
+
+    code: dict[str, str] = Field(default_factory=dict)
+    check_all_python: bool = False
+
+
 class Settings(BaseModel):
     """Complete Axiom settings.
 
@@ -102,6 +116,7 @@ class Settings(BaseModel):
         cache: Caching settings.
         logging: Logging settings.
         security: Security settings.
+        hook: Agent write hook settings.
         config_path: Path to the loaded config file (if any).
     """
 
@@ -111,6 +126,7 @@ class Settings(BaseModel):
     cache: CacheSettings = Field(default_factory=CacheSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    hook: HookSettings = Field(default_factory=HookSettings)
     config_path: Path | None = None
 
     def get_model_for_target(self, target: str) -> str:
@@ -302,6 +318,9 @@ def load_settings(
 
         if "security" in data:
             settings_data["security"] = data["security"]
+
+        if "hook" in data:
+            settings_data["hook"] = data["hook"]
 
         settings_data["config_path"] = found_path
 

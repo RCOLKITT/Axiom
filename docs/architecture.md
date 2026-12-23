@@ -16,7 +16,8 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 │  ├── axiom init      → Scaffold new project                         │
 │  ├── axiom build     → Parse spec → Generate code → Cache           │
 │  ├── axiom verify    → Run every check against code, record result  │
-│  └── axiom mcp-server→ The model-free checks, for coding agents     │
+│  ├── axiom mcp-server→ The model-free checks, for coding agents     │
+│  └── axiom hook      → The same checks on every agent file write    │
 └─────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -112,6 +113,7 @@ Ledger: one hash-chained entry per verification (.axiom/ledger.jsonl)
 | `constitution.py` | Project-wide rules in `.axiom/constitution.yaml`, checked without a model |
 | `gate.py` | Severity of each finding, allowances, exemptions; the pass/fail decision |
 | `decisions.py` | Findings a person accepted as false positives (`.axiom/decisions.jsonl`) |
+| `hook.py` | Answers a coding agent's write events: refuse a banned write, verify after a write |
 
 ### `src/axiom/mcp/` — MCP Server
 
@@ -135,7 +137,7 @@ Ledger: one hash-chained entry per verification (.axiom/ledger.jsonl)
 | `init_cmd.py` | `axiom init` — scaffold new project |
 | `build_cmd.py` | `axiom build` — generate code from spec |
 | `verify_cmd.py` | `axiom verify` — run verification suite |
-| `ledger_cmd.py`, `constitution_cmd.py`, `decisions_cmd.py`, `mcp_cmd.py` | The commands for the modules above |
+| `ledger_cmd.py`, `constitution_cmd.py`, `decisions_cmd.py`, `mcp_cmd.py`, `hook_cmd.py` | The commands for the modules above |
 
 Other packages: `security/` (secret scan, provenance), `sandbox/` (Docker or subprocess execution), `scoring/`, `infer/`, `lint/`, `evolution/`, `escape/`, `targets/` (Python, TypeScript), `lsp/`.
 
