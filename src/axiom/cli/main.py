@@ -31,6 +31,7 @@ from axiom.cli.init_cmd import init
 from axiom.cli.ledger_cmd import ledger
 from axiom.cli.lint_cmd import lint
 from axiom.cli.lsp_cmd import lsp
+from axiom.cli.mcp_cmd import mcp_server
 from axiom.cli.new_cmd import new
 from axiom.cli.prove_cmd import prove
 from axiom.cli.provenance_cmd import provenance
@@ -128,6 +129,7 @@ cli.add_command(doctor)
 cli.add_command(stats)
 cli.add_command(explain)
 cli.add_command(score_command, name="score")
+cli.add_command(mcp_server)
 
 
 def main() -> None:

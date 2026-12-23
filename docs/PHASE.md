@@ -97,7 +97,33 @@
 - The review's own summary still counts an accepted counterexample under "broke an invariant"; the "Quality gate" lines say it was accepted
 - Changing an invariant's check text, even without changing its meaning, ends the decisions made against it
 
-## Phase 10 Complete — next is Phase 11: MCP server and distribution
+## Phase 10 Complete
+
+---
+
+# Current Phase: 11 — MCP Server and Distribution
+
+## Phase 11A Complete ✓ — MCP Server
+
+`axiom mcp-server` serves Axiom's deterministic checks to coding agents over the Model Context Protocol (stdio).
+
+- `src/axiom/mcp/server.py` — JSON-RPC over stdio: initialize, ping, tools/list, tools/call. No new dependency
+- `src/axiom/mcp/tools.py` — four tools:
+  - `axiom_verify_function` — examples, invariants, constitution and quality gate; reports passed, failed or not verified, each failure, and what was not assessed
+  - `axiom_check_invariant` — one invariant, from the spec or given as an expression, with a counterexample when one is found
+  - `axiom_score_spec` — completeness score by area
+  - `axiom_suggest_spec` — a draft spec from Python code, read statically
+- Standard output carries only protocol messages; what checked code prints goes to standard error
+- Paths must be inside the project directory
+
+Known limits:
+- stdio only; no HTTP transport
+- No tool calls a model, so the adversarial review and cross-vendor verification are reported as not assessed when the project turns them on
+- Nothing is written to the ledger; `axiom verify` is still the record
+- Verification runs the code being checked on the machine the server runs on, with the same isolation as `axiom verify` (a worker process with a deadline, not a sandbox)
+- No hook that checks every file write automatically; the agent decides when to call a tool
+
+## Next: PreToolCall hook, Spec Kit integration, drift detection
 
 ---
 
