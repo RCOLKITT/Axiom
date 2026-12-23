@@ -531,6 +531,32 @@ Below the results, "Not assessed" lists what was asked for but never checked, wi
 - `axiom verify <dir>` counts specs with no generated code separately as not verified, and fails if any spec could not be verified because of an error.
 - The ledger records how many items were not assessed, and marks an entry where no check ran with ⊘.
 
+### `axiom decisions`
+
+Accept findings that are false positives. The adversarial review and the cross-vendor tests are written by a model, so a finding can be wrong: an input outside the intended domain, or an expectation the spec never stated. Accept it once, with a reason, and it stops failing the spec.
+
+```bash
+axiom decisions pending                       # findings from the latest runs that can be accepted
+axiom decisions accept <id> --reason "..."    # accept one; --by sets the name recorded
+axiom decisions list                          # what is accepted now
+axiom decisions revoke <id> --reason "..."    # undo; the finding fails again
+```
+
+A failing run prints the id beside each finding that can be accepted:
+
+```
+If a finding below is a false positive, accept it so it stops failing the spec:
+  3fa1c2d4e5b6  Invariant 'Result is within 0..100' (check: 0 <= output <= 100) failed for input {'value': -5}: the code returned -5
+  axiom decisions accept <id> --reason "why it is acceptable"
+```
+
+- Decisions are appended to `.axiom/decisions.jsonl`. Commit it, and review changes to it like code.
+- A decision is tied to the finding, not the code: the spec, the check, the input, and the invariant check or expected result. Regenerated code that trips the same finding stays accepted. A different input, or a changed invariant, is a new finding.
+- Accepted findings are listed under "Quality gate" on every run, with who accepted them, when and why. They do not use up a gate allowance.
+- Only adversarial counterexamples and disputed cross-vendor tests can be accepted. For a failing example, invariant, performance limit or constitution rule, fix the spec or the code, or add a constitution exemption.
+- An input the code never returns from cannot be accepted.
+- The first characters of an id are enough (at least 6).
+
 ### `axiom ledger`
 
 Inspect the verification ledger. `axiom verify` and `axiom build <spec>` append one entry per verification to `.axiom/ledger.jsonl`. Each entry holds the spec hash, the code hash, the per-check counts and the hash of the previous entry.

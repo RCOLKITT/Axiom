@@ -17,7 +17,8 @@ from axiom.codegen.post_processor import (
     validate_function_exists,
 )
 from axiom.config import load_settings
-from axiom.errors import AxiomError, SecurityError
+from axiom.decisions import format_pending, pending_for
+from axiom.errors import AxiomError, GenerationError, SecurityError
 from axiom.escape.protected_blocks import extract_protected_blocks, inject_protected_blocks
 from axiom.security.provenance import ProvenanceLog, create_provenance_entry
 from axiom.security.scanner import scan_spec_file
@@ -562,12 +563,16 @@ def _build_spec_with_deps(
         def verify_fn(code: str) -> tuple[bool, list[str]]:
             return verify_code_string(spec, code, settings)
 
-        result = generate_with_verification(
-            spec=spec,
-            settings=settings,
-            verify_fn=verify_fn,
-            model_override=model,
-        )
+        try:
+            result = generate_with_verification(
+                spec=spec,
+                settings=settings,
+                verify_fn=verify_fn,
+                model_override=model,
+            )
+        except GenerationError:
+            _offer_pending(spec, settings)
+            raise
     else:
         result = generate_code(
             spec=spec,
@@ -925,12 +930,16 @@ def _build_single_spec(
         def verify_fn(code: str) -> tuple[bool, list[str]]:
             return verify_code_string(spec, code, settings)
 
-        result = generate_with_verification(
-            spec=spec,
-            settings=settings,
-            verify_fn=verify_fn,
-            model_override=model,
-        )
+        try:
+            result = generate_with_verification(
+                spec=spec,
+                settings=settings,
+                verify_fn=verify_fn,
+                model_override=model,
+            )
+        except GenerationError:
+            _offer_pending(spec, settings)
+            raise
     else:
         # Generate without verification
         result = generate_code(
@@ -1017,6 +1026,22 @@ def _usable_cache(status: CacheStatus, spec: Spec, settings: Settings) -> CacheS
     return status
 
 
+def _offer_pending(spec: Spec, settings: Settings) -> None:
+    """Show the findings a person could accept after generation ran out of retries.
+
+    The last attempt may have failed only on findings that are false positives.
+
+    Args:
+        spec: The spec being built.
+        settings: Axiom settings.
+    """
+    pending = pending_for(settings.get_cache_dir(), spec.spec_name)
+    if pending:
+        click.echo("")
+    for line in format_pending(pending):
+        click.echo(line)
+
+
 def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> None:
     """Run verification and display results.
 
@@ -1026,6 +1051,7 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         settings: Axiom settings.
         verbose: Whether to show verbose output.
     """
+    from axiom.decisions import remember_pending
     from axiom.verify.adversarial import (
         failure_summary,
         format_adversarial_result,
@@ -1093,6 +1119,10 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
         click.echo(format_cross_vendor_result(cross))
     elif cross_skipped_reason:
         click.echo(f"Cross-vendor verification skipped: {cross_skipped_reason}.")
+    for line in format_pending(
+        remember_pending(settings.get_cache_dir(), spec.spec_name, decision)
+    ):
+        click.echo(line)
 
     if not result.success:
         raise click.ClickException("Verification failed")

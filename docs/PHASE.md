@@ -72,7 +72,32 @@
 - `axiom quickstart` output is unchanged
 - The `verify-all` command in `verify_cmd.py` is not registered with the CLI (it never was); `axiom verify <dir>` does the same job
 
-## Phase 10D Next — False-Positive Memory
+## Phase 10D Complete ✓ — False-Positive Memory
+
+**Target:** When a person judges a finding acceptable, it is remembered and does not fail the spec again.
+
+**Implemented:**
+- `src/axiom/decisions.py`: decisions are appended to `.axiom/decisions.jsonl`, beside the ledger and the constitution, so they can be committed and reviewed
+- What can be accepted: an adversarial counterexample, and a cross-vendor test the code disagrees with. Both are written by a model and can be wrong
+- A finding's identity is a hash of the spec's name, the kind of check, the input, and the invariant check (adversarial) or the expected result (cross-vendor). The code is not part of it, so a decision survives regeneration
+- `axiom decisions pending | accept <id> --reason | list | revoke <id> --reason`
+- A failing `axiom verify` or `axiom build` prints each acceptable finding with its id and the command to accept it
+- The quality gate sets accepted findings aside before allowances and exemptions apply. Every report lists them with who accepted them, when and why
+- The ledger records how many findings were accepted; entries without any hash as before
+- An accepted finding is not fed back to the generator as a failure to fix
+- The adversarial review records every invariant an input breaks, each as its own finding, so accepting one cannot hide another
+- A build that runs out of retries still offers the findings from its last reviewed attempt; every new verification of a spec replaces what was offered for it
+
+**Known limits:**
+- The plan put the file in `.axiom-cache/`. That directory is gitignored and can be cleared, so decisions live in `.axiom/` instead; only the list of findings waiting for a decision is in the cache
+- Examples, invariants found by Hypothesis, performance limits and constitution rules cannot be accepted this way. They are deterministic: fix the spec or the code, or use a constitution exemption
+- An input the code never returns from cannot be accepted
+- Decisions do not expire and the file is not hash-chained; its history is whatever git records
+- `--by` defaults to the login name and is not verified
+- The review's own summary still counts an accepted counterexample under "broke an invariant"; the "Quality gate" lines say it was accepted
+- Changing an invariant's check text, even without changing its meaning, ends the decisions made against it
+
+## Phase 10 Complete — next is Phase 11: MCP server and distribution
 
 ---
 
