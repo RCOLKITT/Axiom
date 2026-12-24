@@ -653,6 +653,30 @@ check_all_python = false   # true: refuse banned calls, imports and text in any 
 - The hook sees only the Write, Edit and MultiEdit tools. A file changed by a shell command is not checked. In CI, `axiom verify specs/` and `axiom diff specs/` cover generated files; for mapped code, run `axiom verify specs/parse_config.axiom --code src/utils/parse_config.py` for each mapping.
 - Per-target files that `build-all` writes under `generated/<language>/` are not covered.
 
+### `axiom drift`
+
+Show which specs and code no longer match what was last verified. Reads the ledger; runs nothing and calls no model.
+
+```bash
+axiom drift [SPEC_DIR] [--json] [--strict]
+```
+
+| Status | Meaning |
+|--------|---------|
+| verified | This exact spec and code passed their last verification, under the constitution now in force |
+| drift | The spec, the code or the constitution changed since the last pass. The report says which |
+| unverified | Never verified, or the last verification of this spec and code failed or ran no check |
+| unimplemented | A spec with no code |
+| undocumented | A Python file in `generated/` with no spec |
+
+- Exits 1 if anything has drifted, is unverified, or is a spec that cannot be read. `--strict` also fails on unimplemented and undocumented. Exits 2 if the ledger fails its integrity check, since every status rests on it.
+- `--json` prints the same report for CI, with what changed and when the deciding verification was recorded.
+- It differs from `axiom diff`, which compares generated code with the build cache. `axiom drift` compares with the last verification, so it also notices a changed spec or constitution, and it works for code mapped under `[hook.code]`.
+- It needs the ledger. Commit `.axiom/ledger.jsonl`; without it everything is unverified.
+- A spec is compared by its parsed content, so comments and formatting do not count. Code is compared byte for byte.
+- Drift means "changed since verified", not "wrong". Run `axiom verify` to find out and to record the new result.
+- Python targets only. Files under `generated/<language>/` are not looked at.
+
 ### `axiom decisions`
 
 Accept findings that are false positives. The adversarial review and the cross-vendor tests are written by a model, so a finding can be wrong: an input outside the intended domain, or an expectation the spec never stated. Accept it once, with a reason, and it stops failing the spec.

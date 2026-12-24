@@ -216,6 +216,8 @@ jobs:
       - run: axiom verify specs/
 ```
 
+If you commit `.axiom/ledger.jsonl`, `axiom drift` is a faster check for every push: it runs nothing and fails when a spec, its code or the constitution has changed since the last recorded pass.
+
 This checks that:
 - Every spec's examples and invariants still pass after a code change
 - Regenerated code meets the same contract
@@ -244,6 +246,7 @@ A spec whose checks did not run is reported as NOT VERIFIED and does not fail th
 | `axiom decisions pending/accept/revoke` | Accept findings that are false positives |
 | `axiom prove <spec>` | Check invariants with an SMT solver |
 | `axiom diff <spec>` | Detect hand-edited generated code |
+| `axiom drift` | Show what changed since it was last verified |
 | `axiom mcp-server` | Offer verification to coding agents over MCP |
 | `axiom hook install` | Check spec-covered files as a coding agent writes them (Claude Code) |
 
@@ -306,7 +309,8 @@ Axiom is in active development:
 - ✅ Constitution, quality gate, coverage reporting, false-positive decisions
 - ✅ MCP server (stdio)
 - ✅ Hook that checks spec-covered files as a coding agent writes them (Claude Code)
-- ⏳ Spec Kit integration, drift detection
+- ✅ Drift detection against the ledger (`axiom drift`)
+- ⏳ Spec Kit integration
 
 The model-backed reviews are covered by tests with mocked models; treat them as early.
 

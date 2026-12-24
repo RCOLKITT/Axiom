@@ -122,7 +122,7 @@ Known limits:
 - Nothing is written to the ledger; `axiom verify` is still the record
 - Verification runs the code being checked on the machine the server runs on, with the same isolation as `axiom verify` (a worker process with a deadline, not a sandbox)
 - HTTP endpoint specs are refused and performance limits are reported as not assessed, because both would run in the server's own process
-- The agent decides when to call a tool; the hook below checks every write without being asked
+- The agent decides when to call a tool; the hook below checks spec-covered files on each Write and Edit without being asked
 
 ## Phase 11B Complete ✓ — Agent Write Hook
 
@@ -147,7 +147,29 @@ Known limits:
 - Per-target files under `generated/<language>/` are not covered
 - The MultiEdit input shape is handled as `edits: [{old_string, new_string, replace_all}]`; Claude Code's hook reference does not document that tool
 
-## Next: Spec Kit integration, drift detection
+## Phase 11C Complete ✓ — Drift Detection
+
+`axiom drift` says whether each spec and its code still match what was last verified. The design follows the four-status model used in VasperaPM, with one status added so that "never verified" is not mistaken for either a pass or drift.
+
+- `src/axiom/drift.py` — compares every spec and code file with the verification ledger. Nothing is run and no model is called
+  - verified: this exact spec and code passed their last verification, under the constitution now in force
+  - drift: the spec, the code or the constitution changed since the last pass; the report says which
+  - unverified: never verified, or the last verification of this spec and code did not pass or ran no check
+  - unimplemented: a spec with no code
+  - undocumented: a Python file in `generated/` with no spec
+- `src/axiom/cli/drift_cmd.py` — `axiom drift [SPEC_DIR] [--json] [--strict]`. Exit 1 on drift, unverified or an unreadable spec; `--strict` adds unimplemented and undocumented; exit 2 if the ledger fails its integrity check
+- Catches what the write hook cannot see, such as a file changed by a shell command
+- Code mapped to a spec under `[hook.code]` is tracked alongside the generated file
+
+Known limits:
+- Rests entirely on the ledger. A project that does not commit `.axiom/ledger.jsonl`, or turns the ledger off, shows everything as unverified
+- A spec is compared by its parsed content, so comments and formatting do not count as a change; code is compared byte for byte, so a formatting-only change does
+- Says what changed, not whether the code is now wrong. Run `axiom verify` to find out
+- Python targets only; other targets are listed as not tracked
+- Per-target files under `generated/<language>/` are not looked at
+- The ledger does not record which file was verified, only its hash: two code files for one spec are each matched by content
+
+## Next: Spec Kit integration
 
 ---
 

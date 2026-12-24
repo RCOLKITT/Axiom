@@ -301,6 +301,19 @@ def verify_chain(path: Path) -> ChainStatus:
     return ChainStatus(valid=True, entries=len(lines), head_hash=prev_hash)
 
 
+def spec_hash(spec: Spec) -> str:
+    """Hash a parsed spec the way the ledger records it.
+
+    Args:
+        spec: The parsed spec.
+
+    Returns:
+        SHA-256 of the spec's canonical JSON, so formatting and comments do not count.
+    """
+    spec_json = json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hash_content(spec_json)
+
+
 def record_verification(
     path: Path,
     spec: Spec,
@@ -341,14 +354,13 @@ def record_verification(
                 "to it. Run 'axiom ledger verify' to inspect the ledger."
             ) from e
 
-    spec_json = json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     # The gate judges the review findings together with the ones verification recorded.
     decision = final_decision(result, date.today(), adversarial, cross_vendor)
     payload: dict[str, Any] = {
         "index": len(lines),
         "timestamp": datetime.now(UTC).isoformat(),
         "spec_name": result.spec_name,
-        "spec_hash": hash_content(spec_json),
+        "spec_hash": spec_hash(spec),
         "code_hash": hash_content(code),
         "axiom_version": AXIOM_VERSION,
         "success": result.success
