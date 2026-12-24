@@ -24,6 +24,7 @@ from typing import Any
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from axiom.config.settings import Settings
 from axiom.errors import ConfigError
 from axiom.spec.models import Spec
 from axiom.verify.ledger import spec_hash
@@ -40,15 +41,16 @@ class CheckSnapshot(BaseModel):
     """The checks a spec held when it was approved.
 
     Attributes:
-        examples: Each example's name, mapped to a hash of its input and expected output.
-        invariants: Each invariant's description, mapped to its check expression,
-            or an empty string when it has none.
+        examples: One pair per example: its name, and a hash of its input and
+            expected output. A spec may use a name twice, so this is not a mapping.
+        invariants: One pair per invariant: its description, and its check
+            expression or an empty string when it has none.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    examples: dict[str, str] = Field(default_factory=dict)
-    invariants: dict[str, str] = Field(default_factory=dict)
+    examples: list[tuple[str, str]] = Field(default_factory=list)
+    invariants: list[tuple[str, str]] = Field(default_factory=list)
 
 
 class Approval(BaseModel):
@@ -118,17 +120,62 @@ def snapshot(spec: Spec) -> CheckSnapshot:
         Its examples and invariants in a form that can be compared later.
     """
     return CheckSnapshot(
-        examples={
-            example.name: _digest(
-                {
-                    "input": example.input,
-                    "expected": example.expected_output.model_dump(mode="json"),
-                }
+        examples=[
+            (
+                example.name,
+                _digest(
+                    {
+                        "input": example.input,
+                        "expected": example.expected_output.model_dump(mode="json"),
+                    }
+                ),
             )
             for example in spec.examples
-        },
-        invariants={invariant.description: invariant.check or "" for invariant in spec.invariants},
+        ],
+        invariants=[
+            (invariant.description, invariant.check or "") for invariant in spec.invariants
+        ],
     )
+
+
+def _unmatched(
+    old: list[tuple[str, str]], new: list[tuple[str, str]]
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Pair off the checks two versions share exactly, counting repeats.
+
+    Args:
+        old: The (label, content) pairs of the version last approved.
+        new: The pairs of the version as it is now.
+
+    Returns:
+        (old pairs with no identical partner, new pairs with no identical partner).
+    """
+    spare = list(new)
+    lost: list[tuple[str, str]] = []
+    for pair in old:
+        if pair in spare:
+            spare.remove(pair)
+        else:
+            lost.append(pair)
+    return lost, spare
+
+
+def _take(pairs: list[tuple[str, str]], index: int, value: str) -> tuple[str, str] | None:
+    """Remove and return the first pair whose label or content matches.
+
+    Args:
+        pairs: The pairs to search; the match is removed from it.
+        index: 0 to match on the label, 1 to match on the content.
+        value: What to match.
+
+    Returns:
+        The pair, or None when nothing matches.
+    """
+    for pair in pairs:
+        if pair[index] == value:
+            pairs.remove(pair)
+            return pair
+    return None
 
 
 def loosened(old: CheckSnapshot, new: CheckSnapshot) -> list[str]:
@@ -145,22 +192,21 @@ def loosened(old: CheckSnapshot, new: CheckSnapshot) -> list[str]:
         One line per removed or altered check; empty when nothing was loosened.
     """
     lines: list[str] = []
-    kept_examples = set(new.examples.values())
-    for name, digest in old.examples.items():
-        if name in new.examples:
-            if new.examples[name] != digest:
-                lines.append(f"example '{name}' now has a different input or expected output")
-        elif digest not in kept_examples:
+    lost, spare = _unmatched(old.examples, new.examples)
+    for name, digest in lost:
+        if _take(spare, 0, name):
+            lines.append(f"example '{name}' now has a different input or expected output")
+        elif not _take(spare, 1, digest):
             lines.append(f"example '{name}' was removed")
-    kept_checks = {check for check in new.invariants.values() if check}
-    for description, check in old.invariants.items():
-        if description in new.invariants:
-            now = new.invariants[description]
-            if check and not now:
+    lost, spare = _unmatched(old.invariants, new.invariants)
+    for description, check in lost:
+        same_description = _take(spare, 0, description)
+        if same_description:
+            if check and not same_description[1]:
                 lines.append(f"invariant '{description}' no longer has a check")
-            elif check != now:
+            else:
                 lines.append(f"invariant '{description}' has a different check")
-        elif not check or check not in kept_checks:
+        elif not check or not _take(spare, 1, check):
             lines.append(f"invariant '{description}' was removed")
     return lines
 
@@ -242,6 +288,23 @@ def state_of(spec: Spec, latest: dict[str, Approval]) -> ApprovalState:
     )
 
 
+def approvals_path(settings: Settings) -> Path:
+    """Find the approvals file of the project the settings were loaded from.
+
+    Settings are found by searching parent directories, so a command run from
+    a subdirectory must not look for approvals beside itself.
+
+    Args:
+        settings: Axiom settings.
+
+    Returns:
+        The approvals file beside the project's axiom.toml, or under the
+        current directory when no axiom.toml was found.
+    """
+    root = settings.config_path.parent if settings.config_path else None
+    return settings.get_approvals_path(root)
+
+
 def state_for(spec: Spec, path: Path) -> ApprovalState:
     """Decide whether a spec has been approved, reading the approvals file.
 
@@ -283,10 +346,12 @@ def describe(state: ApprovalState, spec_path: str) -> list[str]:
 def agent_marker() -> str | None:
     """Name the environment variable that shows a coding agent is running this.
 
+    A variable that is set but empty still counts: it was set by something.
+
     Returns:
         The variable's name, or None when none is set.
     """
-    return next((name for name in AGENT_MARKERS if os.environ.get(name)), None)
+    return next((name for name in AGENT_MARKERS if name in os.environ), None)
 
 
 def record_approval(path: Path, spec: Spec, reason: str, approved_by: str) -> Approval:

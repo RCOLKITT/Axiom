@@ -7,7 +7,7 @@ from pathlib import Path
 
 import click
 
-from axiom.approval import agent_marker, latest_approvals, record_approval, state_of
+from axiom.approval import agent_marker, approvals_path, latest_approvals, record_approval, state_of
 from axiom.config import load_settings
 from axiom.errors import AxiomError
 from axiom.spec import parse_spec_file
@@ -35,7 +35,7 @@ def _status(spec_files: list[Path]) -> None:
         AxiomError: If a spec or the approvals file cannot be read.
     """
     settings = load_settings()
-    latest = latest_approvals(settings.get_approvals_path())
+    latest = latest_approvals(approvals_path(settings))
     if not settings.approval.required:
         click.echo(
             "Approval is not required in this project, so 'axiom verify' and 'axiom drift' "
@@ -102,7 +102,7 @@ def approve(
             raise click.UsageError("An approval needs a reason. Pass one with --reason.")
         settings = load_settings()
         spec = parse_spec_file(Path(spec_file))
-        path = settings.get_approvals_path()
+        path = approvals_path(settings)
         state = state_of(spec, latest_approvals(path))
         if state.approved:
             click.echo(f"{spec.spec_name} is already approved: {state.reason}.")

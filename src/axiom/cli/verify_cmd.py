@@ -9,7 +9,7 @@ import click
 import structlog
 
 from axiom._generated import pluralize
-from axiom.approval import ApprovalState, describe, state_for
+from axiom.approval import ApprovalState, approvals_path, describe, state_for
 from axiom.config import load_settings
 from axiom.decisions import clear_pending, format_pending, remember_pending
 from axiom.errors import AxiomError
@@ -234,9 +234,7 @@ def _record(
     Raises:
         ConfigError: If approval is required and the approvals file is not valid.
     """
-    approval = (
-        state_for(spec, settings.get_approvals_path()) if settings.approval.required else None
-    )
+    approval = state_for(spec, approvals_path(settings)) if settings.approval.required else None
     if settings.verification.enable_ledger:
         record_verification(
             settings.get_ledger_path(),
@@ -282,6 +280,7 @@ def _verify_directory(
     no_code = 0
     errored = 0
     not_approved = 0
+    unapproved_passes = 0
 
     for name, spec, _spec_path in get_build_order(directory):
         total += 1
@@ -312,6 +311,12 @@ def _verify_directory(
                 + (" — spec not approved" if unapproved else "")
             )
 
+            if approval is not None and unapproved:
+                click.echo(f"        {approval.reason}")
+                for line in approval.loosened:
+                    click.echo(f"        loosened: {line}")
+                unapproved_passes += outcome is Outcome.PASSED
+
             # A pass against a spec nobody approved is not counted as one.
             if outcome is Outcome.PASSED and not unapproved:
                 success += 1
@@ -340,7 +345,7 @@ def _verify_directory(
         click.echo(f"Could not be verified: {pluralize(errored, 'spec')} (see errors above)")
 
     if results:
-        click.echo(format_summary(results))
+        click.echo(format_summary(results, unapproved_passes))
 
     # Show escape hatch results
     if escape_hatch_results:

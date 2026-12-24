@@ -62,7 +62,12 @@ def show(spec_name: str | None, limit: int) -> None:
         status = "✓" if entry.success else "✗"
         if entry.nothing_verified:
             status = "⊘"
+        if entry.success and entry.spec_approved is False:
+            # The checks passed, but not against a spec a person had agreed to.
+            status = "⊘"
         click.echo(f"{status} #{entry.index} {entry.spec_name}  {entry.timestamp}")
+        if entry.spec_approved is False:
+            click.echo("    spec:       not approved when this was recorded; not a verified result")
         click.echo(f"    examples:   {_format_counts(entry.examples)}")
         click.echo(f"    invariants: {_format_counts(entry.invariants)}")
         if entry.adversarial_error:

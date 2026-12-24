@@ -182,7 +182,7 @@ Verification proves code against a spec. Before this, code that failed could be 
 - Opt in with `[approval] required = true` in `axiom.toml`. Then:
   - `axiom verify` exits 1 when the checks pass against an unapproved spec, and says what was loosened
   - `axiom drift` reports the pair as `unapproved` and fails
-  - Each ledger entry records `spec_approved`
+  - Each ledger entry records `spec_approved`. Its `success` still says whether the checks passed, so approving a spec after its checks passed makes the pair verified without another run. `axiom ledger show` marks a pass against an unapproved spec as not a verified result
   - The MCP verify tool reports `spec_approved`
   - The write hook hands a spec edit that loosens checks back to the agent, and refuses writes to the approvals file
 - `axiom approve` refuses to run from a coding agent's shell (`CLAUDECODE` or `AXIOM_AGENT` set)

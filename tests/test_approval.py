@@ -113,6 +113,25 @@ class TestLoosened:
         )
         assert self._compare(project, renamed) == []
 
+    def test_one_of_two_invariants_with_the_same_description_is_missed_by_neither(
+        self, project: Path
+    ) -> None:
+        twice = SPEC_TEXT + '  - description: "Result is within 0..100"\n    check: "output >= 0"\n'
+        (project / SPEC).write_text(twice, encoding="utf-8")
+        assert self._compare(project, SPEC_TEXT) == [
+            "invariant 'Result is within 0..100' was removed"
+        ]
+
+    def test_one_of_two_examples_with_the_same_name_is_missed_by_neither(
+        self, project: Path
+    ) -> None:
+        twice = SPEC_TEXT.replace(
+            "invariants:",
+            "  - name: above\n    input:\n      value: 900\n    expected_output: 100\n\ninvariants:",
+        )
+        (project / SPEC).write_text(twice, encoding="utf-8")
+        assert self._compare(project, SPEC_TEXT) == ["example 'above' was removed"]
+
 
 class TestState:
     def test_a_spec_nobody_approved_is_not_approved(self, project: Path) -> None:
@@ -199,6 +218,30 @@ class TestTheHoleItCloses:
         assert code != 0
         assert "0/1 specs passed" in output and "spec not approved" in output
 
+    def test_verifying_a_directory_names_what_was_loosened_and_agrees_with_itself(
+        self, project: Path
+    ) -> None:
+        _approve(project)
+        (project / SPEC).write_text(NO_INVARIANT, encoding="utf-8")
+        code, output = _run("verify", "specs")
+        assert code != 0
+        assert "loosened: invariant 'Result is within 0..100' was removed" in output
+        assert "Verification Summary: 0/1 specs passed" in output
+        assert "1/1 specs passed" not in output
+
+    def test_the_ledger_shows_an_unapproved_pass_as_not_a_verified_result(
+        self, project: Path
+    ) -> None:
+        _run("verify", SPEC)
+        output = _run("ledger", "show")[1]
+        assert "not approved when this was recorded" in output and "✓" not in output
+
+    def test_approving_after_the_checks_passed_makes_the_pair_verified(self, project: Path) -> None:
+        _run("verify", SPEC)
+        assert _status(project) is Status.UNAPPROVED
+        _approve(project)
+        assert _status(project) is Status.VERIFIED
+
     def test_drift_lists_what_was_loosened_and_fails(self, project: Path) -> None:
         _approve(project)
         _run("verify", SPEC)
@@ -238,6 +281,23 @@ class TestCommand:
         code, output = _run("approve", SPEC, "--reason", "agreed", "--yes")
         assert code != 0 and "a person's decision" in output
         assert not (project / APPROVALS).exists()
+
+    def test_an_agent_marker_that_is_set_but_empty_still_refuses(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AXIOM_AGENT", "")
+        code, output = _run("approve", SPEC, "--reason", "agreed", "--yes")
+        assert code != 0 and "AXIOM_AGENT" in output
+
+    def test_from_a_subdirectory_the_projects_own_file_is_used(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(project / "specs")
+        code, _ = _run("approve", "clamp_percent.axiom", "--reason", "agreed", "--yes")
+        assert code == 0
+        assert (project / APPROVALS).exists()
+        assert not (project / "specs" / ".axiom").exists()
+        assert "approved by" in _run("approve", "--status", "clamp_percent.axiom")[1]
 
     def test_status_lists_each_spec(self, project: Path) -> None:
         code, output = _run("approve", "--status")
