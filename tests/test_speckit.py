@@ -517,6 +517,15 @@ class TestReviewCases:
         assert list(outside.iterdir()) == []
         assert any("leads outside the project" in line for line in plan.not_converted)
 
+    def test_a_link_made_after_planning_is_not_written_through(self, project: Path) -> None:
+        plan = _plan(project)
+        outside = project.parent / "outside_later"
+        outside.mkdir()
+        (project / DRAFTS).symlink_to(outside, target_is_directory=True)
+        with pytest.raises(SpecKitError, match="leads outside the project"):
+            apply_import(project, _settings(project), plan)
+        assert list(outside.iterdir()) == []
+
     def test_a_wrapped_scenario_is_read_whole(self) -> None:
         text = (
             "### User Story 1 - Pay (Priority: P1)\n\n"

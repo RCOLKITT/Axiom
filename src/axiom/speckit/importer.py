@@ -510,12 +510,19 @@ def apply_import(root: Path, settings: Settings, plan: ImportPlan) -> list[str]:
         The spec files written, relative to the project.
 
     Raises:
-        SpecKitError: If axiom.toml cannot take the mappings.
+        SpecKitError: If axiom.toml cannot take the mappings, or a draft's
+            destination is outside the project.
     """
     root = root.resolve()
     written: list[str] = []
     for draft in plan.drafts:
         path = root / draft.spec_path
+        # Checked again here: the directory can change after planning.
+        if not path.resolve().is_relative_to(root):
+            raise SpecKitError(
+                f"{draft.spec_path} leads outside the project through a symbolic link; "
+                "nothing more was written. Make that directory a real one, then import again."
+            )
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(draft.content, encoding="utf-8")
         written.append(draft.spec_path)
