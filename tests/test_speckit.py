@@ -14,6 +14,7 @@ from axiom.config import Settings, load_settings
 from axiom.drift import Status, check_drift
 from axiom.hook import specs_for_code
 from axiom.spec import parse_spec_file
+from axiom.spec.parser import parse_spec
 from axiom.speckit import (
     SpecKitError,
     apply_import,
@@ -22,7 +23,8 @@ from axiom.speckit import (
     read_project,
 )
 from axiom.speckit.importer import ImportPlan, add_mappings
-from axiom.speckit.reader import parse_principles, parse_spec, parse_tasks
+from axiom.speckit.reader import parse_principles, parse_tasks
+from axiom.speckit.reader import parse_spec as parse_spec_md
 from axiom.verify.harness import verify_spec
 from axiom.verify.ledger import record_verification
 
@@ -111,7 +113,7 @@ class TestReader:
             read_project(tmp_path)
 
     def test_a_numbered_line_outside_a_story_is_not_a_scenario(self) -> None:
-        _, stories, _, _ = parse_spec("## Notes\n\n1. Given this, nothing follows\n")
+        _, stories, _, _ = parse_spec_md("## Notes\n\n1. Given this, nothing follows\n")
         assert stories == []
 
     def test_a_task_line_without_an_id_is_ignored(self) -> None:
@@ -418,3 +420,140 @@ class TestCommands:
             result = CliRunner().invoke(cli, ["speckit", command])
             assert result.exit_code == 1
             assert "No Spec Kit feature found" in result.output
+
+
+class TestReviewCases:
+    def test_a_doctest_is_never_executed(self, project: Path) -> None:
+        code = project / "src/pricing/discount.py"
+        code.write_text(
+            "def sneaky(x: int) -> int:\n"
+            '    """Do it.\n\n'
+            '    >>> sneaky(__import__("pathlib").Path("ran_args").touch() or 1)\n'
+            '    __import__("pathlib").Path("ran_result").touch() or 1\n'
+            '    """\n'
+            "    return x\n"
+        )
+        drafts = {d.function: d for d in _plan(project).drafts}
+        assert not (project / "ran_args").exists() and not (project / "ran_result").exists()
+        assert drafts["sneaky"].examples == 0
+
+    def test_a_doctest_argument_with_commas_stays_whole(self, project: Path) -> None:
+        code = project / "src/pricing/discount.py"
+        code.write_text(
+            "def first(values: list[int], default: int = 0) -> int:\n"
+            '    """Take the first.\n\n'
+            "    >>> first([1, 2], default=5)\n"
+            "    1\n"
+            '    """\n'
+            "    return values[0] if values else default\n"
+        )
+        draft = {d.function: d for d in _plan(project).drafts}["first"]
+        spec = parse_spec("\n".join([draft.content]), "first.axiom")
+        assert spec.examples[0].input == {"values": [1, 2], "default": 5}
+        assert spec.examples[0].expected_output.value == 1
+
+    def test_a_return_type_that_allows_none_gets_no_never_none_check(self, project: Path) -> None:
+        code = project / "src/pricing/discount.py"
+        code.write_text(
+            "def lookup(key: str) -> object:\n    return None\n\n\n"
+            "def count(key: str) -> int:\n    return 1\n"
+        )
+        drafts = {d.function: d for d in _plan(project).drafts}
+        assert "output is not None" not in drafts["lookup"].content
+        assert "output is not None" in drafts["count"].content
+
+    def test_drafts_left_by_a_failed_mapping_are_mapped_on_the_next_import(
+        self, project: Path
+    ) -> None:
+        (project / "axiom.toml").write_text('[hook]\ncode = "not a table"\n')
+        with pytest.raises(SpecKitError, match="left unchanged"):
+            apply_import(project, Settings(), _plan_without_settings(project))
+        assert (project / DRAFTS / "saving.axiom").is_file()
+        (project / "axiom.toml").write_text("")
+        plan = _import(project)
+        assert plan.drafts == [] and len(plan.mappings) == 2
+        assert len(_settings(project).hook.pairs()) == 4
+
+    def test_a_table_header_inside_a_multiline_string_is_not_used(self, tmp_path: Path) -> None:
+        config = tmp_path / "axiom.toml"
+        config.write_text('[project]\nname = """Shop\n[hook.code]\nDemo"""\n')
+        add_mappings(config, {"src/a.py": ["specs/a.axiom"]})
+        settings = load_settings(config, search_parents=False)
+        assert settings.project.name == "Shop\n[hook.code]\nDemo"
+        assert settings.hook.pairs() == [("src/a.py", "specs/a.axiom")]
+
+    def test_a_table_header_with_a_comment_is_reused(self, tmp_path: Path) -> None:
+        config = tmp_path / "axiom.toml"
+        config.write_text('[hook.code] # mappings\n"src/z.py" = "specs/z.axiom"\n')
+        add_mappings(config, {"src/a.py": ["specs/a.axiom"]})
+        pairs = load_settings(config, search_parents=False).hook.pairs()
+        assert sorted(pairs) == [("src/a.py", "specs/a.axiom"), ("src/z.py", "specs/z.axiom")]
+
+    def test_a_failed_write_leaves_the_config_whole(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import os
+
+        config = tmp_path / "axiom.toml"
+        config.write_text('[project]\nname = "shop"\n')
+
+        def refuse(*_: object, **__: object) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(os, "replace", refuse)
+        with pytest.raises(SpecKitError, match="No space left"):
+            add_mappings(config, {"src/a.py": ["specs/a.axiom"]})
+        assert config.read_text() == '[project]\nname = "shop"\n'
+        assert list(tmp_path.iterdir()) == [config]
+
+    def test_a_draft_directory_linked_outside_the_project_is_not_written(
+        self, project: Path
+    ) -> None:
+        outside = project.parent / "outside_drafts"
+        outside.mkdir()
+        (project / DRAFTS).symlink_to(outside, target_is_directory=True)
+        plan = _import(project)
+        assert plan.drafts == [] and plan.mappings == {}
+        assert list(outside.iterdir()) == []
+        assert any("leads outside the project" in line for line in plan.not_converted)
+
+    def test_a_wrapped_scenario_is_read_whole(self) -> None:
+        text = (
+            "### User Story 1 - Pay (Priority: P1)\n\n"
+            "1. **Given** a basket,\n   **When** a code is applied, **Then** the total drops\n"
+            "2. **Given** nothing, **When** asked, **Then** nothing\n"
+        )
+        _, stories, _, _ = parse_spec_md(text)
+        assert [s.text for s in stories[0].scenarios] == [
+            "Given a basket, When a code is applied, Then the total drops",
+            "Given nothing, When asked, Then nothing",
+        ]
+
+    def test_a_wrapped_task_keeps_its_file(self) -> None:
+        tasks = parse_tasks(
+            "- [ ] T003 [US1] Implement discounts in\n  `src/pricing/discount.py`\n"
+            "- [x] T004 Next task\n"
+        )
+        assert tasks[0].python_files == ["src/pricing/discount.py"]
+        assert [task.id for task in tasks] == ["T003", "T004"]
+
+    def test_a_damaged_ledger_stops_status_even_with_no_drafts(self, project: Path) -> None:
+        (project / ".axiom").mkdir()
+        (project / ".axiom/ledger.jsonl").write_text("not a ledger entry\n")
+        result = CliRunner().invoke(cli, ["speckit", "status"])
+        assert result.exit_code == 2, result.output
+
+    def test_the_next_steps_start_in_the_imported_directory(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(project.parent)
+        result = CliRunner().invoke(cli, ["speckit", "import", str(project)])
+        assert f"  cd {project}\n  axiom verify" in result.output
+
+    def test_no_cd_is_shown_when_already_there(self, project: Path) -> None:
+        result = CliRunner().invoke(cli, ["speckit", "import"])
+        assert "  cd " not in result.output
+
+
+def _plan_without_settings(project: Path) -> ImportPlan:
+    return plan_import(project, Settings(), read_project(project))

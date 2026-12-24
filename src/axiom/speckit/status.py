@@ -117,23 +117,23 @@ def project_status(root: Path, settings: Settings, project: Project) -> list[Fea
             tasks_done=sum(task.done for task in feature.tasks),
         )
         directory = root / feature.path
-        if any(directory.rglob("*.axiom")):
-            report = check_drift(root, settings, directory)
-            for item in report.items:
-                if item.status is Status.UNDOCUMENTED or not item.spec_path:
-                    continue
-                stories, examples, checks = _contents(root / item.spec_path)
-                status.specs.append(
-                    SpecStatus(
-                        spec_path=item.spec_path,
-                        code_path=item.code_path,
-                        status=item.status.value,
-                        reason=item.reason,
-                        stories=stories,
-                        examples=examples,
-                        checks=checks,
-                    )
+        # Always judged, so a ledger that fails its check stops the report
+        # even when a feature has no spec yet.
+        for item in check_drift(root, settings, directory).items:
+            if item.status is Status.UNDOCUMENTED or not item.spec_path:
+                continue
+            stories, examples, checks = _contents(root / item.spec_path)
+            status.specs.append(
+                SpecStatus(
+                    spec_path=item.spec_path,
+                    code_path=item.code_path,
+                    status=item.status.value,
+                    reason=item.reason,
+                    stories=stories,
+                    examples=examples,
+                    checks=checks,
                 )
+            )
         covered = {story for spec in status.specs for story in spec.stories}
         status.stories_without_spec = [
             story.id for story in feature.stories if story.id not in covered

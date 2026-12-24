@@ -33,6 +33,7 @@ _TASK = re.compile(r"^\s*[-*]\s+\[([ xX])\]\s+(T\d+)((?:\s+\[[^\]]+\])*)\s+(.+?)
 _MARKER = re.compile(r"\[([^\]]+)\]")
 _PYTHON_PATH = re.compile(r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.py)\b")
 _PRINCIPLE = re.compile(r"^###\s+(.+?)\s*$")
+_LIST_START = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 _UNCLEAR = "[NEEDS CLARIFICATION"
 
 
@@ -158,6 +159,33 @@ def _plain(text: str) -> str:
     return text.replace("**", "").replace("`", "").strip()
 
 
+def _logical_lines(text: str) -> list[str]:
+    """Split text into lines, joining a wrapped list item into one line.
+
+    Args:
+        text: Markdown text.
+
+    Returns:
+        The lines. An indented line that follows a list item, and does not
+        start an item or heading itself, is appended to that item.
+    """
+    lines: list[str] = []
+    in_item = False
+    for line in text.splitlines():
+        if not line.strip():
+            in_item = False
+            lines.append(line)
+            continue
+        starts_item = bool(_LIST_START.match(line))
+        wrapped = line[0] in " \t" and not starts_item and not line.lstrip().startswith("#")
+        if in_item and wrapped:
+            lines[-1] = f"{lines[-1].rstrip()} {line.strip()}"
+        else:
+            lines.append(line)
+            in_item = starts_item
+    return lines
+
+
 def _read(path: Path) -> str:
     """Read a Markdown file with its HTML comments removed.
 
@@ -195,7 +223,7 @@ def parse_spec(text: str) -> tuple[str | None, list[Story], list[Statement], lis
     requirements: list[Statement] = []
     criteria: list[Statement] = []
     current: Story | None = None
-    for line in text.splitlines():
+    for line in _logical_lines(text):
         if line.startswith("#"):
             story_match = _STORY.match(line)
             current = None
@@ -237,7 +265,7 @@ def parse_tasks(text: str) -> list[Task]:
         Each task with its story marker and the Python files it names.
     """
     tasks: list[Task] = []
-    for line in text.splitlines():
+    for line in _logical_lines(text):
         match = _TASK.match(line)
         if not match:
             continue

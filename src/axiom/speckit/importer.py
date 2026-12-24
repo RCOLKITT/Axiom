@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,8 @@ logger = structlog.get_logger()
 
 DRAFT_DIR = "axiom"
 _PLACEHOLDER_INVARIANT = "TODO: Add invariant"
+_NOT_NONE = "output is not None"
+_HOOK_CODE = re.compile(r"^\s*\[\s*hook\s*\.\s*code\s*\]\s*(#.*)?$")
 
 
 class Draft(BaseModel):
@@ -202,11 +206,14 @@ def _draft_content(info: FunctionInfo, feature: Feature, stories: list[str]) -> 
         for index, example in enumerate(info.examples, start=1)
         for expected in [example.expected_output]
     ]
-    data["invariants"] = [
+    invariants = [
         invariant
         for invariant in data.get("invariants", [])
         if invariant.get("description") != _PLACEHOLDER_INVARIANT
     ]
+    typed = any(str(item.get("check", "")).startswith("isinstance(output,") for item in invariants)
+    # 'object' and 'Any' allow None, so "never None" holds only beside a concrete type.
+    data["invariants"] = [item for item in invariants if typed or item.get("check") != _NOT_NONE]
     data["metadata"]["tags"] = ["speckit", f"speckit:{feature.name}"] + [
         f"speckit:{story}" for story in stories
     ]
@@ -237,6 +244,59 @@ def _existing_names(root: Path, settings: Settings) -> dict[str, str]:
             continue
         names.setdefault(name, spec_file.resolve().relative_to(root).as_posix())
     return names
+
+
+def _draft(
+    info: FunctionInfo,
+    feature: Feature,
+    stories: list[str],
+    code_path: str,
+    spec_path: str,
+    names: dict[str, str],
+    skipped: list[str],
+) -> Draft | None:
+    """Draft the spec for one function, or record why it cannot be drafted.
+
+    Args:
+        info: The analysed function.
+        feature: The feature it belongs to.
+        stories: The user stories tied to its file.
+        code_path: The function's file, relative to the project.
+        spec_path: Where the draft goes, relative to the project.
+        names: Spec names in use, updated when a draft is made.
+        skipped: The not-converted list, extended when it is not.
+
+    Returns:
+        The draft, or None.
+    """
+    if info.name in names:
+        skipped.append(
+            f"{code_path}: {info.name}() not drafted, a spec with that name "
+            f"exists at {names[info.name]}."
+        )
+        return None
+    data = _draft_content(info, feature, stories)
+    content = _dump_yaml(data)
+    try:
+        parse_spec(content, spec_path)
+    except (SpecParseError, SpecValidationError) as error:
+        reason = str(error).splitlines()[0]
+        skipped.append(
+            f"{code_path}: {info.name}() not drafted, its signature does not make "
+            f"a valid spec ({reason}). Add type annotations, then import again."
+        )
+        return None
+    names[info.name] = spec_path
+    return Draft(
+        feature=feature.name,
+        function=info.name,
+        code_path=code_path,
+        spec_path=spec_path,
+        stories=stories,
+        examples=len(data["examples"]),
+        invariants=len(data["invariants"]),
+        content=content,
+    )
 
 
 def _plan_feature(
@@ -276,39 +336,20 @@ def _plan_feature(
             )
         for info in functions:
             spec_path = f"{feature.path}/{DRAFT_DIR}/{info.name}.axiom"
-            if (root / spec_path).exists():
+            destination = root / spec_path
+            if not destination.resolve().is_relative_to(root):
+                skipped.append(
+                    f"{code_path}: {info.name}() not drafted, {spec_path} leads outside the "
+                    "project through a symbolic link. Make that directory a real one."
+                )
+                continue
+            if destination.exists():
                 plan.existing.append(spec_path)
-                continue
-            if info.name in names:
-                skipped.append(
-                    f"{code_path}: {info.name}() not drafted, a spec with that name "
-                    f"exists at {names[info.name]}."
-                )
-                continue
-            data = _draft_content(info, feature, stories)
-            content = _dump_yaml(data)
-            try:
-                parse_spec(content, spec_path)
-            except (SpecParseError, SpecValidationError) as error:
-                reason = str(error).splitlines()[0]
-                skipped.append(
-                    f"{code_path}: {info.name}() not drafted, its signature does not make "
-                    f"a valid spec ({reason}). Add type annotations, then import again."
-                )
-                continue
-            names[info.name] = spec_path
-            plan.drafts.append(
-                Draft(
-                    feature=feature.name,
-                    function=info.name,
-                    code_path=code_path,
-                    spec_path=spec_path,
-                    stories=stories,
-                    examples=len(data["examples"]),
-                    invariants=len(data["invariants"]),
-                    content=content,
-                )
-            )
+            else:
+                draft = _draft(info, feature, stories, code_path, spec_path, names, skipped)
+                if draft is None:
+                    continue
+                plan.drafts.append(draft)
             mapped = settings.hook.code.get(code_path)
             if mapped is None:
                 plan.mappings.setdefault(code_path, []).append(spec_path)
@@ -381,43 +422,80 @@ def _mapping_lines(mappings: dict[str, list[str]]) -> list[str]:
     ]
 
 
+def _table_line(lines: list[str]) -> int | None:
+    """Find the line that opens the [hook.code] table.
+
+    Args:
+        lines: The lines of an axiom.toml.
+
+    Returns:
+        The index of the header, ignoring text inside multi-line strings;
+        None when the table is not declared.
+    """
+    inside: str | None = None
+    for index, line in enumerate(lines):
+        if inside is None and _HOOK_CODE.match(line):
+            return index
+        rest = line
+        while rest:
+            if inside is None:
+                starts = [at for at in (rest.find('"""'), rest.find("'''")) if at >= 0]
+                if not starts:
+                    break
+                inside = rest[min(starts) : min(starts) + 3]
+                rest = rest[min(starts) + 3 :]
+            else:
+                end = rest.find(inside)
+                if end < 0:
+                    break
+                inside = None
+                rest = rest[end + 3 :]
+    return None
+
+
 def add_mappings(config_path: Path, mappings: dict[str, list[str]]) -> None:
     """Add code-to-spec mappings to a project's axiom.toml.
 
-    The rest of the file is kept as written. If the result does not load,
-    the file is put back as it was.
+    The rest of the file is kept as written. The new text is written beside
+    the file and loaded first; axiom.toml is replaced only if every mapping
+    reads back from it, so a failure leaves the file untouched.
 
     Args:
         config_path: The axiom.toml to change, created if absent.
         mappings: Code file to spec files, for code files not yet mapped.
 
     Raises:
-        SpecKitError: If the changed file is not valid configuration.
+        SpecKitError: If the mappings cannot be added.
     """
     if not mappings:
         return
-    before = config_path.read_text(encoding="utf-8") if config_path.exists() else None
-    lines = (before or "").splitlines()
     new = _mapping_lines(mappings)
-    header = next((i for i, line in enumerate(lines) if line.strip() == "[hook.code]"), None)
-    if header is None:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines += ["[hook.code]", *new]
-    else:
-        lines[header + 1 : header + 1] = new
-    config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    wanted = {(code, spec) for code, specs in mappings.items() for spec in specs}
+    temporary = config_path.with_name(f"{config_path.name}.importing")
+    problem: str | None = None
     try:
-        load_settings(config_path, search_parents=False)
-    except AxiomError as error:
-        if before is None:
-            config_path.unlink()
+        lines = config_path.read_text(encoding="utf-8").splitlines() if config_path.exists() else []
+        header = _table_line(lines)
+        if header is None:
+            if lines and lines[-1].strip():
+                lines.append("")
+            lines += ["[hook.code]", *new]
         else:
-            config_path.write_text(before, encoding="utf-8")
+            lines[header + 1 : header + 1] = new
+        temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if not wanted <= set(load_settings(temporary, search_parents=False).hook.pairs()):
+            problem = "the lines did not read back from the [hook.code] table"
+        else:
+            os.replace(temporary, config_path)
+    except (AxiomError, OSError, UnicodeDecodeError) as error:
+        problem = str(error)
+    if problem is not None:
+        temporary.unlink(missing_ok=True)
         raise SpecKitError(
             f"Could not add the mappings to {config_path}; the file was left unchanged "
-            f"({error}). Add these lines under [hook.code] by hand:\n" + "\n".join(new)
-        ) from error
+            f"({problem}). Add these lines under [hook.code] by hand, then run the import "
+            "again:\n" + "\n".join(new)
+        )
 
 
 def apply_import(root: Path, settings: Settings, plan: ImportPlan) -> list[str]:

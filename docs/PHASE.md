@@ -203,6 +203,7 @@ Spec Kit keeps each feature as Markdown in `specs/<feature>/`: user stories with
 
 - `axiom speckit import` reads every feature. For each Python file a task names, each public module-level function gets a draft spec at `specs/<feature>/axiom/<function>.axiom`, built from its signature, annotations and doctests
 - Examples come from doctests only and invariants from annotations only. No placeholder is written
+- Doctests are read as literal values and never executed, here and in `axiom infer`. A doctest that is not written as literals gives no example
 - A task's `[US1]` marker ties its file to a user story. The draft is tagged `speckit:<feature>` and `speckit:US1`, and that story's scenarios are copied into the draft's intent as text
 - Each code file is mapped to its specs under `[hook.code]` in `axiom.toml`, so `axiom drift` and the write hook cover it. A code file can now map to a list of specs, one per function
 - Everything not converted is listed with the reason: scenarios, requirements and success criteria (prose), constitution principles (prose), classes, files that do not exist yet, features with no `tasks.md`

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -98,14 +99,17 @@ def import_command(
     click.echo(
         f"\n{verb} {len(plan.drafts)} spec(s); {mapped} {len(plan.mappings)} code file(s) "
         "in axiom.toml."
-        if plan.drafts
+        if plan.drafts or plan.mappings
         else "\nNothing to draft."
     )
     if plan.drafts and not dry_run:
         first = plan.drafts[0]
+        # The paths are relative to the project, and verify reads its settings there.
+        there = "" if root == Path.cwd().resolve() else f"  cd {shlex.quote(str(root))}\n"
         click.echo(
             "A draft holds only what the code states. Add examples from the feature's "
             "scenarios, then verify:\n"
+            f"{there}"
             f"  axiom verify {first.spec_path} --code {first.code_path}\n"
             "  axiom speckit status"
         )
