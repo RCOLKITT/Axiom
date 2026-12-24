@@ -19,7 +19,8 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 │  ├── axiom mcp-server→ The model-free checks, for coding agents     │
 │  ├── axiom hook      → Checks on spec-covered files an agent writes │
 │  ├── axiom drift     → What changed since it was last verified      │
-│  └── axiom approve   → A person agrees to a version of a spec       │
+│  ├── axiom approve   → A person agrees to a version of a spec       │
+│  └── axiom speckit   → Draft specs for a Spec Kit project's code    │
 └─────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -119,6 +120,14 @@ Ledger: one hash-chained entry per verification (.axiom/ledger.jsonl)
 | `hook.py` | Answers a coding agent's write events: refuse a banned write, verify after a write |
 | `drift.py` | Compares specs and code with the ledger: verified, drift, unverified, unimplemented, undocumented |
 
+### `src/axiom/speckit/` — Spec Kit Adapter
+
+| Module | Responsibility |
+|--------|----------------|
+| `reader.py` | Read a Spec Kit project: stories, scenarios, requirements, tasks, constitution principles |
+| `importer.py` | Draft a spec per function in the files a feature's tasks name; map code to specs. No model call |
+| `status.py` | Per feature, the drift status of its Axiom specs |
+
 ### `src/axiom/mcp/` — MCP Server
 
 | Module | Responsibility |
@@ -141,7 +150,7 @@ Ledger: one hash-chained entry per verification (.axiom/ledger.jsonl)
 | `init_cmd.py` | `axiom init` — scaffold new project |
 | `build_cmd.py` | `axiom build` — generate code from spec |
 | `verify_cmd.py` | `axiom verify` — run verification suite |
-| `ledger_cmd.py`, `constitution_cmd.py`, `decisions_cmd.py`, `approve_cmd.py`, `mcp_cmd.py`, `hook_cmd.py`, `drift_cmd.py` | The commands for the modules above |
+| `ledger_cmd.py`, `constitution_cmd.py`, `decisions_cmd.py`, `approve_cmd.py`, `speckit_cmd.py`, `mcp_cmd.py`, `hook_cmd.py`, `drift_cmd.py` | The commands for the modules above |
 
 Other packages: `security/` (secret scan, provenance), `sandbox/` (Docker or subprocess execution), `scoring/`, `infer/`, `lint/`, `evolution/`, `escape/`, `targets/` (Python, TypeScript), `lsp/`.
 

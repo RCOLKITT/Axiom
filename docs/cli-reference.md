@@ -644,6 +644,7 @@ check_all_python = false   # true: refuse banned calls, imports and text in any 
 
 [hook.code]
 "src/utils/parse_config.py" = "specs/parse_config.axiom"
+"src/pricing/summary.py" = ["specs/saving.axiom", "specs/saving_line.axiom"]   # several functions, one file
 ```
 
 - No model is called and nothing is written to the ledger. Run `axiom verify` to record a result.
@@ -715,6 +716,58 @@ Notes:
 - Listed as loosened: an example removed or given a different input or expected output, an invariant removed, an invariant's check changed or dropped. Adding checks is not listed.
 - Approvals are stored in `.axiom/approvals.jsonl`. Commit it, and require review of changes to it (for example with CODEOWNERS). It is a record, not a signature: review is what protects it.
 - The command refuses to run from a coding agent's shell (when `CLAUDECODE` or `AXIOM_AGENT` is set).
+
+### `axiom speckit`
+
+Bring a [GitHub Spec Kit](https://github.com/github/spec-kit) project under Axiom's checks. No model is called.
+
+```bash
+axiom speckit import [DIRECTORY] [--feature NAME] [--dry-run] [--json]
+axiom speckit status [DIRECTORY] [--json]
+```
+
+`import` reads `specs/<feature>/spec.md` and `tasks.md`. For every Python file a task names, each public module-level function gets a draft spec in `specs/<feature>/axiom/`, and the file is mapped to its specs under `[hook.code]` in `axiom.toml`.
+
+| Option | Description |
+|--------|-------------|
+| `--feature` | Import one feature, by its directory name under `specs/` |
+| `--dry-run` | Show what would be written, write nothing |
+| `--json` | Print the plan as JSON |
+
+What a draft holds:
+
+- The interface, from the function's signature and annotations.
+- Examples from its doctests. None are invented.
+- A return-type invariant where the annotation gives one.
+- Tags `speckit`, `speckit:<feature>` and `speckit:US<n>` for each user story whose task names the file.
+- That story's acceptance scenarios, copied into the intent as text. They are not checked.
+
+What is listed as not converted, with the reason: acceptance scenarios, requirements and success criteria (prose), constitution principles (prose), classes, files named in `tasks.md` that do not exist, features without `tasks.md`.
+
+After importing, write the scenarios into the drafts as examples, then verify each one against its code:
+
+```bash
+axiom verify specs/001-discount-codes/axiom/apply_discount.axiom --code src/pricing/discount.py
+```
+
+`status` judges each feature's specs against the ledger, as `axiom drift` does, and runs nothing:
+
+```text
+✗ 001-discount-codes — Discount Codes
+    2 user stories, 3 scenarios, 3 requirements (1 need clarification), 5/6 tasks done
+    ✓ verified      specs/001-discount-codes/axiom/apply_discount.axiom (src/pricing/discount.py) [US1]: matches its last verification, which passed
+        checks 1 example(s), 2 invariant(s).
+    ? unverified    specs/001-discount-codes/axiom/saving.axiom (src/pricing/summary.py) [US2]: never verified
+        checks 0 example(s), 2 invariant(s). No example yet, so no scenario is checked.
+```
+
+Exit codes for `status`: 0 when every feature has specs and all are verified, 1 otherwise, 2 if the ledger fails its integrity check.
+
+Notes:
+
+- Existing spec files are not overwritten. Importing again drafts only what is new.
+- If a code file is already listed under `[hook.code]`, the import does not edit that line; it tells you which spec to add to it.
+- A user story is linked to a spec by its tag only. Nothing checks that the function implements the story.
 
 ### `axiom decisions`
 
