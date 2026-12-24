@@ -678,6 +678,44 @@ axiom drift [SPEC_DIR] [--json] [--strict]
 - Drift means "changed since verified", not "wrong". Run `axiom verify` to find out and to record the new result.
 - Python targets only. Files under `generated/<language>/` are not looked at.
 
+### `axiom approve`
+
+Approve a spec as it is now, so that code verified against it counts.
+
+```bash
+axiom approve SPEC_FILE --reason "Why this version is right" [--by NAME] [--yes]
+axiom approve --status [SPEC_FILE]
+```
+
+| Option | Description |
+|--------|-------------|
+| `--reason` | Why this version of the spec is right. Required to approve |
+| `--by` | Who is approving. Defaults to your login |
+| `--yes` | Do not ask for confirmation |
+| `--status` | List each spec and whether its current version is approved |
+
+Before recording, the command lists every check this version removed or altered since the last approved one, then asks for confirmation.
+
+Approval is enforced only when `axiom.toml` has:
+
+```toml
+[approval]
+required = true
+```
+
+With that set:
+
+- `axiom verify` exits 1 when the checks pass against a spec that is not approved.
+- `axiom drift` reports the spec and its code as `unapproved` and exits 1.
+- Each ledger entry records whether the spec was approved.
+
+Notes:
+
+- A change to a spec's content withdraws its approval. A comment or reformat does not.
+- Listed as loosened: an example removed or given a different input or expected output, an invariant removed, an invariant's check changed or dropped. Adding checks is not listed.
+- Approvals are stored in `.axiom/approvals.jsonl`. Commit it, and require review of changes to it (for example with CODEOWNERS). It is a record, not a signature: review is what protects it.
+- The command refuses to run from a coding agent's shell (when `CLAUDECODE` or `AXIOM_AGENT` is set).
+
 ### `axiom decisions`
 
 Accept findings that are false positives. The adversarial review and the cross-vendor tests are written by a model, so a finding can be wrong: an input outside the intended domain, or an expectation the spec never stated. Accept it once, with a reason, and it stops failing the spec.
