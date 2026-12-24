@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import click
+import structlog
 
 from axiom.config import load_settings
 from axiom.errors import AxiomError
@@ -53,6 +54,9 @@ def drift(spec_dir: str | None, as_json: bool, strict: bool) -> None:
     """
     from axiom.drift import DriftError, Status, check_drift
 
+    if as_json:
+        # Keep stdout for the report alone, whatever the log level.
+        structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
     root = Path.cwd()
     try:
         settings = load_settings(root / "axiom.toml", search_parents=False)

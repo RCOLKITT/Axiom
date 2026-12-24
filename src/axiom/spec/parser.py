@@ -65,7 +65,7 @@ def parse_spec_file(file_path: Path | str, resolve_extends: bool = False) -> Spe
 
     try:
         content = path.read_text(encoding="utf-8")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         raise SpecParseError(
             f"Cannot read file: {e}",
             file_path=str(path),
@@ -237,6 +237,12 @@ def _build_metadata(data: dict[str, Any], file_path: str) -> Metadata:
     Returns:
         Validated Metadata object.
     """
+    if not isinstance(data, dict):
+        raise SpecValidationError(
+            "metadata must be a mapping with at least a name. Add 'name:' under 'metadata:'.",
+            file_path=file_path,
+            field="metadata",
+        )
     try:
         return Metadata(**data)
     except ValidationError as e:

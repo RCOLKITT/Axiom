@@ -159,10 +159,10 @@ Known limits:
   - undocumented: a Python file in `generated/` with no spec
 - `src/axiom/cli/drift_cmd.py` — `axiom drift [SPEC_DIR] [--json] [--strict]`. Exit 1 on drift, unverified or an unreadable spec; `--strict` adds unimplemented and undocumented; exit 2 if the ledger fails its integrity check
 - Catches what the write hook cannot see, such as a file changed by a shell command
-- Code mapped to a spec under `[hook.code]` is tracked alongside the generated file
+- Code mapped to a spec under `[hook.code]` is tracked alongside the generated file; a mapped file that is missing is reported as unimplemented
 
 Known limits:
-- Rests entirely on the ledger. A project that does not commit `.axiom/ledger.jsonl`, or turns the ledger off, shows everything as unverified
+- Rests entirely on the ledger. A project that does not commit `.axiom/ledger.jsonl`, or turns the ledger off, shows every spec and code pair as unverified
 - A spec is compared by its parsed content, so comments and formatting do not count as a change; code is compared byte for byte, so a formatting-only change does
 - Says what changed, not whether the code is now wrong. Run `axiom verify` to find out
 - Python targets only; other targets are listed as not tracked

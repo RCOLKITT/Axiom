@@ -666,13 +666,13 @@ axiom drift [SPEC_DIR] [--json] [--strict]
 | verified | This exact spec and code passed their last verification, under the constitution now in force |
 | drift | The spec, the code or the constitution changed since the last pass. The report says which |
 | unverified | Never verified, or the last verification of this spec and code failed or ran no check |
-| unimplemented | A spec with no code |
+| unimplemented | A spec with no code, or a file mapped under `[hook.code]` that does not exist |
 | undocumented | A Python file in `generated/` with no spec |
 
 - Exits 1 if anything has drifted, is unverified, or is a spec that cannot be read. `--strict` also fails on unimplemented and undocumented. Exits 2 if the ledger fails its integrity check, since every status rests on it.
 - `--json` prints the same report for CI, with what changed and when the deciding verification was recorded.
 - It differs from `axiom diff`, which compares generated code with the build cache. `axiom drift` compares with the last verification, so it also notices a changed spec or constitution, and it works for code mapped under `[hook.code]`.
-- It needs the ledger. Commit `.axiom/ledger.jsonl`; without it everything is unverified.
+- It needs the ledger. Commit `.axiom/ledger.jsonl`; without it every spec and code pair is unverified.
 - A spec is compared by its parsed content, so comments and formatting do not count. Code is compared byte for byte.
 - Drift means "changed since verified", not "wrong". Run `axiom verify` to find out and to record the new result.
 - Python targets only. Files under `generated/<language>/` are not looked at.

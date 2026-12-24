@@ -151,6 +151,61 @@ class TestStatus:
             check_drift(project, settings)
 
 
+class TestReviewCases:
+    def test_generated_code_with_an_underscore_name_is_still_reported(self, project: Path) -> None:
+        (project / SPEC).unlink()
+        (project / CODE).rename(project / "generated" / "_helper.py")
+        assert _only(project).code_path == "generated/_helper.py"
+
+    def test_mapped_code_is_told_to_verify_with_its_own_path(self, project: Path) -> None:
+        (project / CODE).unlink()
+        (project / "src").mkdir()
+        (project / "src" / "clamp.py").write_text(CORRECT_CODE, encoding="utf-8")
+        (project / "axiom.toml").write_text(
+            f'[hook.code]\n"src/clamp.py" = "{SPEC}"\n', encoding="utf-8"
+        )
+        assert f"axiom verify {SPEC} --code src/clamp.py" in (_only(project).action or "")
+
+    def test_a_missing_mapped_file_is_reported(self, project: Path) -> None:
+        (project / "axiom.toml").write_text(
+            f'[hook.code]\n"src/gone.py" = "{SPEC}"\n', encoding="utf-8"
+        )
+        _verify(project)
+        settings = load_settings(project / "axiom.toml", search_parents=False)
+        statuses = {item.code_path: item.status for item in check_drift(project, settings).items}
+        assert statuses == {"src/gone.py": Status.UNIMPLEMENTED, CODE: Status.VERIFIED}
+
+    def test_code_of_specs_outside_the_chosen_directory_is_not_undocumented(
+        self, project: Path
+    ) -> None:
+        (project / "specs" / "a").mkdir()
+        (project / "specs" / "b").mkdir()
+        (project / SPEC).rename(project / "specs" / "b" / "clamp_percent.axiom")
+        settings = load_settings(project / "axiom.toml", search_parents=False)
+        assert check_drift(project, settings, project / "specs" / "a").items == []
+
+    def test_a_spec_that_is_not_text_or_has_no_metadata_is_invalid(self, project: Path) -> None:
+        (project / CODE).unlink()
+        (project / SPEC).write_bytes(b"\xff\xfe\x00bad")
+        assert _only(project).status is Status.INVALID
+        (project / SPEC).write_text(
+            SPEC_TEXT.split("metadata:")[0] + "metadata:\nintent: x\n", encoding="utf-8"
+        )
+        assert _only(project).status is Status.INVALID
+
+    def test_verbose_logs_stay_out_of_the_json(self, project: Path) -> None:
+        import subprocess
+        import sys
+
+        done = subprocess.run(
+            [sys.executable, "-m", "axiom.cli.main", "-v", "drift", "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert json.loads(done.stdout)["items"][0]["status"] == "unverified"
+
+
 class TestCommand:
     def test_everything_verified_exits_0(self, project: Path) -> None:
         _verify(project)

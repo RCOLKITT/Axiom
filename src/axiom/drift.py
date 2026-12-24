@@ -20,7 +20,8 @@ from axiom.constitution import constitution_hash
 from axiom.errors import AxiomError, SpecParseError, SpecValidationError
 from axiom.hook import code_for_spec
 from axiom.spec import parse_spec_file
-from axiom.verify.ledger import LedgerEntry, read_entries, spec_hash, verify_chain
+from axiom.spec.models import Spec
+from axiom.verify.ledger import LedgerEntry, read_checked, spec_hash
 
 logger = structlog.get_logger()
 
@@ -168,28 +169,91 @@ def _undocumented(root: Path, settings: Settings, claimed: set[Path]) -> list[It
             action="Write a spec for it ('axiom infer'), or delete it.",
         )
         for path in sorted(generated.glob("*.py"))
-        if not path.name.startswith("_") and path.resolve() not in claimed
+        if path.name != "__init__.py" and path.resolve() not in claimed
     ]
 
 
-def _action(status: Status, spec_path: str, changed: list[str]) -> str | None:
+def _action(status: Status, spec_path: str, changed: list[str], code: str | None) -> str | None:
     """Say what to do about a spec and code pair.
 
     Args:
         status: Where the pair stands.
         spec_path: The spec file, relative to the project.
         changed: What changed, for drift.
+        code: The code file to name in the command, for code that is not the
+            spec's generated file; None for the generated file.
 
     Returns:
         The next step, or None when the pair is verified.
     """
     if status is Status.VERIFIED:
         return None
+    verify = f"axiom verify {spec_path}" + (f" --code {code}" if code else "")
     if status is Status.DRIFT and "spec" in changed and "code" not in changed:
-        return (
-            f"Run 'axiom build {spec_path}' to regenerate, or 'axiom verify' if the code is right."
-        )
-    return f"Run 'axiom verify {spec_path}' to check it and record the result."
+        if code:
+            return f"Update {code} to match the spec, then run '{verify}'."
+        return f"Run 'axiom build {spec_path}' to regenerate, or '{verify}' if the code is right."
+    return f"Run '{verify}' to check it and record the result."
+
+
+def _mapped_paths(root: Path, settings: Settings, spec_file: Path) -> list[Path]:
+    """List the code files the project maps to a spec, whether or not they exist.
+
+    Args:
+        root: The project directory.
+        settings: Axiom settings.
+        spec_file: The spec file, resolved.
+
+    Returns:
+        The resolved path of each mapping under [hook.code] that names this spec.
+    """
+    return [
+        (root / code).resolve()
+        for code, mapped in settings.hook.code.items()
+        if (root / mapped).resolve() == spec_file
+    ]
+
+
+def _claimed_elsewhere(root: Path, settings: Settings, scanned: Path) -> set[Path]:
+    """Find code covered by specs outside the directory being reported on.
+
+    Args:
+        root: The project directory.
+        settings: Axiom settings.
+        scanned: The directory whose specs the report covers.
+
+    Returns:
+        Code files that specs elsewhere in the project's spec directory cover.
+        Specs that cannot be read claim nothing.
+    """
+    claimed: set[Path] = set()
+    project_specs = settings.get_spec_dir(root).resolve()
+    if not project_specs.is_dir():
+        return claimed
+    for spec_file in project_specs.rglob("*.axiom"):
+        spec_file = spec_file.resolve()
+        if spec_file.is_relative_to(scanned):
+            continue
+        try:
+            spec = parse_spec_file(spec_file)
+        except (SpecParseError, SpecValidationError):
+            continue
+        claimed.update(code_for_spec(root, settings, spec_file, spec))
+    return claimed
+
+
+def _generated_file(root: Path, settings: Settings, spec: Spec) -> Path:
+    """Name the file a spec is generated into.
+
+    Args:
+        root: The project directory.
+        settings: Axiom settings.
+        spec: The parsed spec.
+
+    Returns:
+        The resolved path, whether or not the file exists.
+    """
+    return (settings.get_generated_dir(root) / f"{spec.metadata.name}.py").resolve()
 
 
 def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) -> DriftReport:
@@ -209,7 +273,7 @@ def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) ->
     """
     root = root.resolve()
     ledger_path = settings.get_ledger_path(root)
-    chain = verify_chain(ledger_path)
+    chain, entries = read_checked(ledger_path)
     if not chain.valid:
         raise DriftError(
             f"The ledger ({ledger_path}) fails its integrity check: {chain.reason}. "
@@ -217,7 +281,6 @@ def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) ->
             "Run 'axiom ledger verify' to see where it was changed."
         )
     by_spec: dict[str, list[LedgerEntry]] = {}
-    entries = read_entries(ledger_path)
     for entry in entries:
         by_spec.setdefault(entry.spec_name, []).append(entry)
     constitution = constitution_hash(settings.get_constitution_path(root))
@@ -252,6 +315,19 @@ def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) ->
             continue
         code_files = code_for_spec(root, settings, spec_file, spec)
         claimed.update(code_files)
+        generated = _generated_file(root, settings, spec)
+        for missing in _mapped_paths(root, settings, spec_file):
+            if not missing.is_file() and missing.is_relative_to(root):
+                report.items.append(
+                    Item(
+                        status=Status.UNIMPLEMENTED,
+                        spec=spec.spec_name,
+                        spec_path=shown,
+                        code_path=missing.relative_to(root).as_posix(),
+                        reason="the file mapped to this spec does not exist",
+                        action="Restore the file, or remove its line from [hook.code] in axiom.toml.",
+                    )
+                )
         if not code_files:
             report.items.append(
                 Item(
@@ -266,6 +342,7 @@ def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) ->
         current_spec = spec_hash(spec)
         for code_file in code_files:
             current_code = hash_content(code_file.read_text(encoding="utf-8"))
+            shown_code = code_file.relative_to(root).as_posix()
             status, reason, changed, when = judge(
                 by_spec.get(spec.spec_name, []), current_spec, current_code, constitution
             )
@@ -274,12 +351,16 @@ def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) ->
                     status=status,
                     spec=spec.spec_name,
                     spec_path=shown,
-                    code_path=code_file.relative_to(root).as_posix(),
+                    code_path=shown_code,
                     reason=reason,
                     changed=changed,
                     verified_at=when,
-                    action=_action(status, shown, changed),
+                    action=_action(
+                        status, shown, changed, None if code_file == generated else shown_code
+                    ),
                 )
             )
-    report.items += _undocumented(root, settings, claimed)
+    report.items += _undocumented(
+        root, settings, claimed | _claimed_elsewhere(root, settings, directory)
+    )
     return report
