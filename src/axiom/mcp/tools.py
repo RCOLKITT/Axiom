@@ -15,6 +15,7 @@ from typing import Any
 
 import structlog
 
+from axiom.approval import state_for
 from axiom.config import load_settings
 from axiom.config.settings import Settings
 from axiom.errors import AxiomError
@@ -259,6 +260,9 @@ def verify_function(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
     spec = _load_spec(root, arguments)
     _require_bounded(spec)
     code = _load_code(root, arguments, spec, settings)
+    approval = (
+        state_for(spec, settings.get_approvals_path(root)) if settings.approval.required else None
+    )
     # The performance check times the code in this process with no deadline, so
     # it is left out here and reported as not assessed.
     limit = spec.constraints.performance.max_response_time_ms
@@ -275,6 +279,17 @@ def verify_function(root: Path, arguments: dict[str, Any]) -> dict[str, Any]:
                 "reason": "this check does not time code; run 'axiom verify'",
             }
         )
+    if approval is not None:
+        report["spec_approved"] = approval.approved
+        if not approval.approved:
+            report["spec_not_approved"] = {
+                "reason": approval.reason,
+                "loosened": approval.loosened,
+                "what_to_do": (
+                    "A pass here is not a verified result. Ask the user to review the spec "
+                    "and run 'axiom approve'; do not run it yourself."
+                ),
+            }
     return report
 
 

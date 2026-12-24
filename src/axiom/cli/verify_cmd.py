@@ -9,6 +9,7 @@ import click
 import structlog
 
 from axiom._generated import pluralize
+from axiom.approval import ApprovalState, approvals_path, describe, state_for
 from axiom.config import load_settings
 from axiom.decisions import clear_pending, format_pending, remember_pending
 from axiom.errors import AxiomError
@@ -214,7 +215,7 @@ def _record(
     adversarial_error: str | None = None,
     cross_vendor: CrossVendorResult | None = None,
     cross_vendor_error: str | None = None,
-) -> None:
+) -> ApprovalState | None:
     """Append a verification result to the ledger when the ledger is enabled.
 
     Args:
@@ -226,7 +227,14 @@ def _record(
         adversarial_error: Why a requested review did not run, if it did not.
         cross_vendor: The cross-vendor verification outcome, if one ran.
         cross_vendor_error: Why a requested cross-vendor verification did not run.
+
+    Returns:
+        The spec's approval state, or None when the project does not require approval.
+
+    Raises:
+        ConfigError: If approval is required and the approvals file is not valid.
     """
+    approval = state_for(spec, approvals_path(settings)) if settings.approval.required else None
     if settings.verification.enable_ledger:
         record_verification(
             settings.get_ledger_path(),
@@ -237,7 +245,9 @@ def _record(
             adversarial_error,
             cross_vendor,
             cross_vendor_error,
+            approval.approved if approval else None,
         )
+    return approval
 
 
 def _verify_directory(
@@ -269,6 +279,8 @@ def _verify_directory(
     success = 0
     no_code = 0
     errored = 0
+    not_approved = 0
+    unapproved_passes = 0
 
     for name, spec, _spec_path in get_build_order(directory):
         total += 1
@@ -283,8 +295,10 @@ def _verify_directory(
         try:
             code_content = code_path.read_text(encoding="utf-8")
             result = verify_spec(spec, code_content, settings)
-            _record(spec, code_content, result, settings)
+            approval = _record(spec, code_content, result, settings)
             results.append(result)
+            unapproved = approval is not None and not approval.approved
+            not_approved += unapproved
 
             # Brief output. A spec with no failures and no check that ran is not a pass.
             outcome = outcome_of(result)
@@ -294,9 +308,17 @@ def _verify_directory(
                 f"{result.invariants_passed}/{result.invariants_total} invariants"
                 + (f", {len(result.not_assessed)} not assessed" if result.not_assessed else "")
                 + (" — not verified: no check ran" if outcome is Outcome.NOT_VERIFIED else "")
+                + (" — spec not approved" if unapproved else "")
             )
 
-            if outcome is Outcome.PASSED:
+            if approval is not None and unapproved:
+                click.echo(f"        {approval.reason}")
+                for line in approval.loosened:
+                    click.echo(f"        loosened: {line}")
+                unapproved_passes += outcome is Outcome.PASSED
+
+            # A pass against a spec nobody approved is not counted as one.
+            if outcome is Outcome.PASSED and not unapproved:
                 success += 1
 
             # Verify escape hatches if requested
@@ -312,13 +334,18 @@ def _verify_directory(
     # Summary
     click.echo("")
     click.echo(f"Verify complete: {success}/{total} specs passed")
+    if not_approved:
+        click.echo(
+            f"Not approved: {pluralize(not_approved, 'spec')}. A pass against a spec no person "
+            "has approved is not counted. Run 'axiom approve --status'."
+        )
     if no_code:
         click.echo(f"Not verified: {pluralize(no_code, 'spec')} with no generated code")
     if errored:
         click.echo(f"Could not be verified: {pluralize(errored, 'spec')} (see errors above)")
 
     if results:
-        click.echo(format_summary(results))
+        click.echo(format_summary(results, unapproved_passes))
 
     # Show escape hatch results
     if escape_hatch_results:
@@ -347,6 +374,10 @@ def _verify_directory(
         if escape_failed > 0:
             msg_parts.append(pluralize(escape_failed, "escape hatch", "escape hatches"))
         raise click.ClickException(f"{' and '.join(msg_parts)} failed verification")
+    if not_approved:
+        raise click.ClickException(
+            f"{pluralize(not_approved, 'spec')} passed against a version no person has approved"
+        )
 
 
 def _verify_single_spec(
@@ -417,7 +448,7 @@ def _verify_single_spec(
             cross_vendor_error = str(e)
             did_not_run.append(e)
     decision = final_gate(result, adversarial, cross)
-    _record(
+    approval = _record(
         spec,
         code_content,
         result,
@@ -437,6 +468,11 @@ def _verify_single_spec(
     if cross:
         click.echo("")
         click.echo(format_cross_vendor_result(cross))
+    unapproved = describe(approval, str(spec_file)) if approval else []
+    if unapproved:
+        click.echo("")
+        for line in unapproved:
+            click.echo(line)
     pending = remember_pending(settings.get_cache_dir(), spec.spec_name, decision)
     if pending:
         click.echo("")
@@ -484,6 +520,11 @@ def _verify_single_spec(
         raise click.ClickException("\n".join(m for m in (review_failure, cross_failure) if m))
     if not result.success or escape_failed:
         raise click.ClickException("Verification failed")
+    if unapproved:
+        raise click.ClickException(
+            "The checks passed, but against a spec no person has approved, so this is not "
+            "a verified result."
+        )
 
 
 def _verify_escape_hatches(

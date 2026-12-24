@@ -153,18 +153,20 @@ def print_result(result: VerificationResult, verbose: bool = False) -> None:
     print(formatted)
 
 
-def format_summary(results: list[VerificationResult]) -> str:
+def format_summary(results: list[VerificationResult], unapproved_passes: int = 0) -> str:
     """Format a summary of multiple verification results.
 
     Args:
         results: List of verification results.
+        unapproved_passes: How many of the passes were against a spec no person
+            has approved. They are not counted as passed.
 
     Returns:
         Formatted summary string.
     """
     total = len(results)
     outcomes = [outcome_of(r) for r in results]
-    passed = outcomes.count(Outcome.PASSED)
+    passed = outcomes.count(Outcome.PASSED) - unapproved_passes
     failed = outcomes.count(Outcome.FAILED)
     unverified = [r.spec_name for r, o in zip(results, outcomes) if o is Outcome.NOT_VERIFIED]
     gaps = sum(len(r.not_assessed) for r in results)
@@ -172,6 +174,11 @@ def format_summary(results: list[VerificationResult]) -> str:
     lines = []
     lines.append("=" * 60)
     lines.append(f"Verification Summary: {passed}/{total} specs passed")
+    if unapproved_passes:
+        lines.append("")
+        lines.append(
+            f"Not counted: {unapproved_passes} passed against a spec no person has approved"
+        )
     if unverified:
         lines.append("")
         lines.append("Not verified (no check ran):")

@@ -18,7 +18,8 @@ Axiom inverts the traditional relationship between specs and code. Instead of wr
 │  ├── axiom verify    → Run every check against code, record result  │
 │  ├── axiom mcp-server→ The model-free checks, for coding agents     │
 │  ├── axiom hook      → Checks on spec-covered files an agent writes │
-│  └── axiom drift     → What changed since it was last verified      │
+│  ├── axiom drift     → What changed since it was last verified      │
+│  └── axiom approve   → A person agrees to a version of a spec       │
 └─────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -114,6 +115,7 @@ Ledger: one hash-chained entry per verification (.axiom/ledger.jsonl)
 | `constitution.py` | Project-wide rules in `.axiom/constitution.yaml`, checked without a model |
 | `gate.py` | Severity of each finding, allowances, exemptions; the pass/fail decision |
 | `decisions.py` | Findings a person accepted as false positives (`.axiom/decisions.jsonl`) |
+| `approval.py` | Which spec version a person approved, and what a change loosened (`.axiom/approvals.jsonl`) |
 | `hook.py` | Answers a coding agent's write events: refuse a banned write, verify after a write |
 | `drift.py` | Compares specs and code with the ledger: verified, drift, unverified, unimplemented, undocumented |
 
@@ -139,7 +141,7 @@ Ledger: one hash-chained entry per verification (.axiom/ledger.jsonl)
 | `init_cmd.py` | `axiom init` — scaffold new project |
 | `build_cmd.py` | `axiom build` — generate code from spec |
 | `verify_cmd.py` | `axiom verify` — run verification suite |
-| `ledger_cmd.py`, `constitution_cmd.py`, `decisions_cmd.py`, `mcp_cmd.py`, `hook_cmd.py`, `drift_cmd.py` | The commands for the modules above |
+| `ledger_cmd.py`, `constitution_cmd.py`, `decisions_cmd.py`, `approve_cmd.py`, `mcp_cmd.py`, `hook_cmd.py`, `drift_cmd.py` | The commands for the modules above |
 
 Other packages: `security/` (secret scan, provenance), `sandbox/` (Docker or subprocess execution), `scoring/`, `infer/`, `lint/`, `evolution/`, `escape/`, `targets/` (Python, TypeScript), `lsp/`.
 
@@ -199,6 +201,11 @@ Other packages: `security/` (secret scan, provenance), `sandbox/` (Docker or sub
 ### Why NOT VERIFIED?
 - A run where no check executed is not a pass
 - Reporting it separately, with the list of what was not assessed, keeps "verified" meaningful
+
+### Why Approve Specs?
+- Verification proves code against a spec, so whoever can edit the spec can turn a failure into a pass
+- With approval required, a pass counts only against the version a person approved
+- A change is reported with the checks it removed or altered, which is what a reviewer needs to see
 
 ### Why a Hash-Chained Ledger?
 - Each entry includes the hash of the one before, so an edit or deletion is detectable

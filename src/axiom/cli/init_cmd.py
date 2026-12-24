@@ -31,6 +31,11 @@ run_invariants = true
 hypothesis_max_examples = 100
 timeout_seconds = 120
 
+[approval]
+# Set to true so a spec counts as verified only when a person has approved
+# that version with 'axiom approve'. A changed spec then needs approving again.
+required = false
+
 [cache]
 enabled = true
 strategy = "content-hash"

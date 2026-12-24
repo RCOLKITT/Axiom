@@ -22,6 +22,7 @@ from typing import Any
 
 import structlog
 
+from axiom.approval import state_for
 from axiom.config import load_settings
 from axiom.config.settings import Settings
 from axiom.constitution import check_code, load_constitution
@@ -251,6 +252,11 @@ def _protected_record(root: Path, settings: Settings, path: Path) -> str | None:
             "is the verification ledger. Only 'axiom verify' and 'axiom build' write it, "
             "and an edit breaks its hash chain. Run 'axiom verify' to record a result."
         )
+    if path == settings.get_approvals_path(root).resolve():
+        return (
+            "records which spec versions a person approved. Only a person adds to it. "
+            "Ask the user to review the spec and run 'axiom approve'."
+        )
     if path == settings.get_decisions_path(root).resolve():
         return (
             "records findings a person accepted as false positives. "
@@ -446,6 +452,22 @@ def _after_spec_write(
         else []
     )
     notes: list[str] = []
+    if settings.approval.required:
+        state = state_for(spec, settings.get_approvals_path(root))
+        if state.loosened:
+            # Removing a check is the one spec edit that can turn a failure into a pass.
+            failures += [
+                f"{name} is no longer the version a person approved, and it loosens checks:",
+                *[f"  - {line}" for line in state.loosened],
+                "Restore them unless the user asked for this change. If they did, tell them "
+                f"to review the spec and run 'axiom approve {name}'; do not run it yourself.",
+            ]
+        elif not state.approved:
+            notes.append(
+                f"{name} is not approved ({state.reason}), so nothing counts as verified "
+                f"against it. Tell the user to review it and run 'axiom approve {name}'; "
+                "do not run it yourself."
+            )
     code_files = code_for_spec(root, settings, spec_file, spec)
     if not code_files:
         notes.append(

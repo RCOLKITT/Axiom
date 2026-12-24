@@ -137,6 +137,8 @@ class LedgerEntry(BaseModel):
         code_not_run: True when a constitution rule kept the code from being executed.
         not_assessed: How many checks or rules were asked for but never ran, absent if none.
         nothing_verified: True when the entry succeeded only because no check ran.
+        spec_approved: Whether a person had approved the spec version verified;
+            absent when the project does not require approval.
             When present, the code was not run.
         prev_hash: Hash of the previous entry, or GENESIS_HASH for the first.
         entry_hash: SHA-256 of every other field in this entry.
@@ -162,6 +164,7 @@ class LedgerEntry(BaseModel):
     code_not_run: bool | None = None
     not_assessed: int | None = None
     nothing_verified: bool | None = None
+    spec_approved: bool | None = None
     prev_hash: str
     entry_hash: str
 
@@ -351,6 +354,7 @@ def record_verification(
     adversarial_error: str | None = None,
     cross_vendor: CrossVendorResult | None = None,
     cross_vendor_error: str | None = None,
+    spec_approved: bool | None = None,
 ) -> LedgerEntry:
     """Append a verification result to the ledger.
 
@@ -364,6 +368,8 @@ def record_verification(
         cross_vendor: The cross-vendor verification outcome, if one ran.
         cross_vendor_error: Why a requested cross-vendor verification did not run.
             Marks the entry as failed.
+        spec_approved: Whether a person had approved this version of the spec;
+            None when the project does not require approval.
 
     Returns:
         The entry that was appended.
@@ -400,6 +406,8 @@ def record_verification(
         "performance": _count([r.status for r in result.performance_results]).model_dump(),
         "prev_hash": prev_hash,
     }
+    if spec_approved is not None:
+        payload["spec_approved"] = spec_approved
     if adversarial_error:
         payload["adversarial_error"] = adversarial_error
     if adversarial:

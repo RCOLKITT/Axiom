@@ -171,6 +171,7 @@ A passing run is a claim, so Axiom says exactly what the claim covers.
 | **Quality gate** | Decides pass or fail from every finding, by severity, with dated exemptions | `gate:` in the constitution |
 | **Coverage honesty** | Reports PASSED, FAILED or NOT VERIFIED, and lists everything that was asked for but never checked | every `axiom verify` |
 | **False-positive memory** | A person accepts a model-raised finding once, with a reason, and it stops failing the spec | `axiom decisions` |
+| **Spec approval** | A person approves a spec version. A changed spec is unapproved, and the checks it removed are named, so failing code cannot pass by deleting its check | `axiom approve` |
 | **Verification ledger** | Appends every result to a hash-chained log that shows if it was edited | `axiom ledger` |
 
 ```bash
@@ -247,6 +248,7 @@ A spec whose checks did not run is reported as NOT VERIFIED and does not fail th
 | `axiom prove <spec>` | Check invariants with an SMT solver |
 | `axiom diff <spec>` | Detect hand-edited generated code |
 | `axiom drift` | Show what changed since it was last verified |
+| `axiom approve` | Approve a spec version; `--status` lists which specs are approved |
 | `axiom mcp-server` | Offer verification to coding agents over MCP |
 | `axiom hook install` | Check spec-covered files as a coding agent writes them (Claude Code) |
 
@@ -310,6 +312,7 @@ Axiom is in active development:
 - ✅ MCP server (stdio)
 - ✅ Hook that checks spec-covered files as a coding agent writes them (Claude Code)
 - ✅ Drift detection against the ledger (`axiom drift`)
+- ✅ Spec approval, so a weakened spec cannot count as verified (`axiom approve`)
 - ⏳ Spec Kit integration
 
 The model-backed reviews are covered by tests with mocked models; treat them as early.
