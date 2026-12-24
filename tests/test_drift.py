@@ -188,10 +188,12 @@ class TestReviewCases:
         (project / CODE).unlink()
         (project / SPEC).write_bytes(b"\xff\xfe\x00bad")
         assert _only(project).status is Status.INVALID
-        (project / SPEC).write_text(
-            SPEC_TEXT.split("metadata:")[0] + "metadata:\nintent: x\n", encoding="utf-8"
-        )
-        assert _only(project).status is Status.INVALID
+        head, rest = SPEC_TEXT.split("metadata:", 1)
+        no_metadata = head + "metadata:\n" + rest[rest.index("\nintent:") + 1 :]
+        (project / SPEC).write_text(no_metadata, encoding="utf-8")
+        item = _only(project)
+        assert item.status is Status.INVALID
+        assert "metadata must be a mapping" in item.reason
 
     def test_verbose_logs_stay_out_of_the_json(self, project: Path) -> None:
         import subprocess
