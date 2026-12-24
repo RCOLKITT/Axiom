@@ -276,8 +276,19 @@ def verify_chain(path: Path) -> ChainStatus:
     Returns:
         Chain status, naming the first bad line if the chain is broken.
     """
+    return _chain_status(_read_lines(path))
+
+
+def _chain_status(lines: list[str]) -> ChainStatus:
+    """Check the hash chain of ledger lines already read.
+
+    Args:
+        lines: The ledger's non-empty lines, in file order.
+
+    Returns:
+        Whether every entry links to the one before it.
+    """
     prev_hash = GENESIS_HASH
-    lines = _read_lines(path)
     for number, line in enumerate(lines):
         reason: str | None = None
         try:
@@ -299,6 +310,36 @@ def verify_chain(path: Path) -> ChainStatus:
         prev_hash = entry.entry_hash
 
     return ChainStatus(valid=True, entries=len(lines), head_hash=prev_hash)
+
+
+def read_checked(path: Path) -> tuple[ChainStatus, list[LedgerEntry]]:
+    """Read a ledger once and return its integrity check with the entries checked.
+
+    Args:
+        path: Ledger file path.
+
+    Returns:
+        The chain status, and the entries of that same read if the chain is intact;
+        no entries otherwise.
+    """
+    lines = _read_lines(path)
+    status = _chain_status(lines)
+    if not status.valid:
+        return status, []
+    return status, [LedgerEntry.model_validate_json(line) for line in lines]
+
+
+def spec_hash(spec: Spec) -> str:
+    """Hash a parsed spec the way the ledger records it.
+
+    Args:
+        spec: The parsed spec.
+
+    Returns:
+        SHA-256 of the spec's canonical JSON, so formatting and comments do not count.
+    """
+    spec_json = json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hash_content(spec_json)
 
 
 def record_verification(
@@ -341,14 +382,13 @@ def record_verification(
                 "to it. Run 'axiom ledger verify' to inspect the ledger."
             ) from e
 
-    spec_json = json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     # The gate judges the review findings together with the ones verification recorded.
     decision = final_decision(result, date.today(), adversarial, cross_vendor)
     payload: dict[str, Any] = {
         "index": len(lines),
         "timestamp": datetime.now(UTC).isoformat(),
         "spec_name": result.spec_name,
-        "spec_hash": hash_content(spec_json),
+        "spec_hash": spec_hash(spec),
         "code_hash": hash_content(code),
         "axiom_version": AXIOM_VERSION,
         "success": result.success
