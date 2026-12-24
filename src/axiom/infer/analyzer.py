@@ -329,75 +329,64 @@ def _extract_docstring_examples(
     for match in matches:
         func_name, args_str, result_str = match
         try:
-            # Parse arguments
-            inputs = _parse_doctest_args(args_str, parameters)
-            # Parse result
+            inputs = _parse_doctest_args(func_name, args_str, parameters)
             result = _parse_doctest_result(result_str.strip())
-
-            examples.append(
-                ExampleInfo(
-                    input=inputs,
-                    expected_output=result,
-                )
-            )
-        except Exception:
-            # Skip malformed examples
+        except (ValueError, SyntaxError, TypeError, RecursionError, MemoryError):
+            # Not written as plain literals. Left out; a docstring is never executed.
             continue
+        examples.append(ExampleInfo(input=inputs, expected_output=result))
 
     return examples
 
 
-def _parse_doctest_args(args_str: str, parameters: list[ParameterInfo]) -> dict[str, Any]:
-    """Parse doctest argument string into dict.
+def _parse_doctest_args(
+    func_name: str, args_str: str, parameters: list[ParameterInfo]
+) -> dict[str, Any]:
+    """Read the arguments of a doctest call as literal values.
+
+    The call is parsed, not run: each argument must be a Python literal
+    (number, string, list, dict and so on).
 
     Args:
-        args_str: The arguments string.
-        parameters: Function parameters for names.
+        func_name: The function the doctest calls.
+        args_str: The text between its parentheses.
+        parameters: Function parameters, for the names of positional arguments.
 
     Returns:
-        Dictionary of input values.
+        Parameter name to value.
+
+    Raises:
+        ValueError: If an argument is not a literal.
+        SyntaxError: If the call is not valid Python.
     """
+    call = ast.parse(f"{func_name}({args_str})", mode="eval").body
+    if not isinstance(call, ast.Call):
+        raise ValueError("not a call")
     inputs: dict[str, Any] = {}
-
-    # Simple case: just values, map to parameter names
-    parts = [p.strip() for p in args_str.split(",") if p.strip()]
-
-    for i, part in enumerate(parts):
-        # Check for keyword argument
-        if "=" in part:
-            key, value = part.split("=", 1)
-            key = key.strip()
-            value = value.strip()
-        else:
-            # Positional - use parameter name
-            key = parameters[i].name if i < len(parameters) else f"arg{i}"
-            value = part
-
-        # Try to evaluate the value
-        try:
-            inputs[key] = eval(value)  # noqa: S307
-        except Exception:
-            inputs[key] = value
-
+    for i, node in enumerate(call.args):
+        key = parameters[i].name if i < len(parameters) else f"arg{i}"
+        inputs[key] = ast.literal_eval(node)
+    for keyword in call.keywords:
+        if keyword.arg is None:
+            raise ValueError("** arguments are not literals")
+        inputs[keyword.arg] = ast.literal_eval(keyword.value)
     return inputs
 
 
 def _parse_doctest_result(result_str: str) -> Any:
-    """Parse doctest result string.
+    """Read a doctest's expected output as a literal value.
 
     Args:
-        result_str: The result string.
+        result_str: The output lines.
 
     Returns:
-        The parsed result value.
-    """
-    # Remove any trailing lines
-    result_str = result_str.split("\n")[0].strip()
+        The value of the first line.
 
-    try:
-        return eval(result_str)  # noqa: S307
-    except Exception:
-        return result_str
+    Raises:
+        ValueError: If the line is not a Python literal.
+        SyntaxError: If the line is not valid Python.
+    """
+    return ast.literal_eval(result_str.split("\n")[0].strip())
 
 
 def _extract_raises(docstring: str) -> list[str]:

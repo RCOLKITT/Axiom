@@ -195,7 +195,30 @@ Verification proves code against a spec. Before this, code that failed could be 
 - Constitution changes are not covered by approval. `axiom drift` already reports a changed constitution as drift
 - The hook reads `Write` and `Edit` events. A spec changed by a shell command is caught by `axiom verify` and `axiom drift`, not by the hook
 
-## Next: Spec Kit integration
+## Phase 12B Complete ✓ — Spec Kit Adapter
+
+**Goal:** A GitHub Spec Kit project can run Axiom's checks without rewriting anything.
+
+Spec Kit keeps each feature as Markdown in `specs/<feature>/`: user stories with Given/When/Then scenarios, `FR-` requirements, and a `tasks.md` checklist that names the files to write. That is prose. It names no function and no type, so it cannot become an Axiom spec without inventing an interface. The adapter does what can be done exactly, without a model:
+
+- `axiom speckit import` reads every feature. For each Python file a task names, each public module-level function gets a draft spec at `specs/<feature>/axiom/<function>.axiom`, built from its signature, annotations and doctests
+- Examples come from doctests only and invariants from annotations only. No placeholder is written
+- Doctests are read as literal values and never executed, here and in `axiom infer`. A doctest that is not written as literals gives no example
+- A task's `[US1]` marker ties its file to a user story. The draft is tagged `speckit:<feature>` and `speckit:US1`, and that story's scenarios are copied into the draft's intent as text
+- Each code file is mapped to its specs under `[hook.code]` in `axiom.toml`, so `axiom drift` and the write hook cover it. A code file can now map to a list of specs, one per function
+- Everything not converted is listed with the reason: scenarios, requirements and success criteria (prose), constitution principles (prose), classes, files that do not exist yet, features with no `tasks.md`
+- Existing spec files are never overwritten, and a second import changes nothing
+- `axiom speckit status` shows, per feature, its stories, scenarios, requirements and tasks, then each Axiom spec with its drift status and how many examples and invariants it checks. It exits 1 unless every feature has specs and all are verified
+
+**Known limits:**
+- A fresh draft checks little: often only the return type. Turning a feature's scenarios into examples is a person's job. `axiom speckit status` says "No example yet" for a spec that has none, and a draft with no check at all stays `unverified`
+- The link from a spec to a user story is the tag, taken from the task marker. Nothing checks that the function really implements that story
+- Only Python files named in `tasks.md` are found. Code the tasks do not name, and code in other languages, is not drafted
+- Methods of classes are not converted
+- The layout was read from Spec Kit's own templates at version 1.5.2.dev0 (December 2026). The test project is written to those templates; the adapter has not been run on a third party's project
+- Nothing is installed into Spec Kit. A Spec Kit extension that runs these commands after its implement step is not built
+
+## Next: Live-model proof, then release 0.2.0
 
 ---
 

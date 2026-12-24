@@ -214,7 +214,7 @@ def _mapped_paths(root: Path, settings: Settings, spec_file: Path) -> list[Path]
     """
     return [
         (root / code).resolve()
-        for code, mapped in settings.hook.code.items()
+        for code, mapped in settings.hook.pairs()
         if (root / mapped).resolve() == spec_file
     ]
 

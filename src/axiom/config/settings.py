@@ -96,14 +96,27 @@ class HookSettings(BaseModel):
     """Settings for the agent write hook.
 
     Attributes:
-        code: Code files outside the generated directory that a spec covers,
-            as code path to spec path, both relative to the project.
+        code: Code files outside the generated directory that specs cover,
+            as code path to spec path, or to a list of spec paths when one
+            file holds several specified functions. All relative to the project.
         check_all_python: Check every Python file an agent writes against the
             constitution's banned calls, imports and patterns.
     """
 
-    code: dict[str, str] = Field(default_factory=dict)
+    code: dict[str, str | list[str]] = Field(default_factory=dict)
     check_all_python: bool = False
+
+    def pairs(self) -> list[tuple[str, str]]:
+        """List the code map one code file and one spec at a time.
+
+        Returns:
+            A (code path, spec path) pair for every spec a code file maps to.
+        """
+        return [
+            (code, spec)
+            for code, mapped in self.code.items()
+            for spec in ([mapped] if isinstance(mapped, str) else mapped)
+        ]
 
 
 class ApprovalSettings(BaseModel):

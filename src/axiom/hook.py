@@ -163,7 +163,7 @@ def _mapped_specs(root: Path, settings: Settings, path: Path) -> list[Path]:
         The spec files mapped to it that exist inside the project.
     """
     specs: list[Path] = []
-    for code, spec in settings.hook.code.items():
+    for code, spec in settings.hook.pairs():
         spec_file = (root / spec).resolve()
         if (root / code).resolve() == path and spec_file.is_relative_to(root):
             if spec_file.is_file():
@@ -227,7 +227,7 @@ def code_for_spec(root: Path, settings: Settings, spec_file: Path, spec: Spec) -
     """
     candidates = [
         (root / code).resolve()
-        for code, mapped in settings.hook.code.items()
+        for code, mapped in settings.hook.pairs()
         if (root / mapped).resolve() == spec_file
     ]
     candidates.append((settings.get_generated_dir(root) / f"{spec.metadata.name}.py").resolve())
