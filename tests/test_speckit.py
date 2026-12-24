@@ -489,6 +489,25 @@ class TestReviewCases:
         pairs = load_settings(config, search_parents=False).hook.pairs()
         assert sorted(pairs) == [("src/a.py", "specs/a.axiom"), ("src/z.py", "specs/z.axiom")]
 
+    def test_string_quotes_in_a_comment_do_not_hide_the_table(self, tmp_path: Path) -> None:
+        config = tmp_path / "axiom.toml"
+        config.write_text('# """\n[hook.code]\n"src/z.py" = "specs/z.axiom"\n')
+        add_mappings(config, {"src/a.py": ["specs/a.axiom"]})
+        pairs = load_settings(config, search_parents=False).hook.pairs()
+        assert sorted(pairs) == [("src/a.py", "specs/a.axiom"), ("src/z.py", "specs/z.axiom")]
+        assert config.read_text().count("[hook.code]") == 1
+
+    def test_a_table_after_a_string_that_names_it_is_found(self, tmp_path: Path) -> None:
+        config = tmp_path / "axiom.toml"
+        config.write_text(
+            '[project]\nname = """Shop\n[hook.code]\n"""\n\n'
+            '[hook.code]\n"src/z.py" = "specs/z.axiom"\n'
+        )
+        add_mappings(config, {"src/a.py": ["specs/a.axiom"]})
+        settings = load_settings(config, search_parents=False)
+        assert settings.project.name == "Shop\n[hook.code]\n"
+        assert len(settings.hook.pairs()) == 2
+
     def test_a_failed_write_leaves_the_config_whole(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

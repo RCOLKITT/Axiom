@@ -422,35 +422,25 @@ def _mapping_lines(mappings: dict[str, list[str]]) -> list[str]:
     ]
 
 
-def _table_line(lines: list[str]) -> int | None:
-    """Find the line that opens the [hook.code] table.
+def _with_mappings(lines: list[str], new: list[str]) -> list[list[str]]:
+    """List the ways the mapping lines could be added to an axiom.toml.
+
+    A line that reads as the [hook.code] header may be text inside a
+    multi-line string, and telling the two apart takes a TOML parser. So
+    every such line is offered, then a new table at the end; the caller
+    keeps the first candidate the mappings read back from.
 
     Args:
-        lines: The lines of an axiom.toml.
+        lines: The lines of the file as it is.
+        new: The mapping lines to add.
 
     Returns:
-        The index of the header, ignoring text inside multi-line strings;
-        None when the table is not declared.
+        Candidate file contents, most likely first.
     """
-    inside: str | None = None
-    for index, line in enumerate(lines):
-        if inside is None and _HOOK_CODE.match(line):
-            return index
-        rest = line
-        while rest:
-            if inside is None:
-                starts = [at for at in (rest.find('"""'), rest.find("'''")) if at >= 0]
-                if not starts:
-                    break
-                inside = rest[min(starts) : min(starts) + 3]
-                rest = rest[min(starts) + 3 :]
-            else:
-                end = rest.find(inside)
-                if end < 0:
-                    break
-                inside = None
-                rest = rest[end + 3 :]
-    return None
+    headers = [index for index, line in enumerate(lines) if _HOOK_CODE.match(line)]
+    candidates = [lines[: index + 1] + new + lines[index + 1 :] for index in headers]
+    gap = [""] if lines and lines[-1].strip() else []
+    return [*candidates, [*lines, *gap, "[hook.code]", *new]]
 
 
 def add_mappings(config_path: Path, mappings: dict[str, list[str]]) -> None:
@@ -472,24 +462,24 @@ def add_mappings(config_path: Path, mappings: dict[str, list[str]]) -> None:
     new = _mapping_lines(mappings)
     wanted = {(code, spec) for code, specs in mappings.items() for spec in specs}
     temporary = config_path.with_name(f"{config_path.name}.importing")
-    problem: str | None = None
+    problem = "the lines did not read back from the [hook.code] table"
+    done = False
     try:
         lines = config_path.read_text(encoding="utf-8").splitlines() if config_path.exists() else []
-        header = _table_line(lines)
-        if header is None:
-            if lines and lines[-1].strip():
-                lines.append("")
-            lines += ["[hook.code]", *new]
-        else:
-            lines[header + 1 : header + 1] = new
-        temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        if not wanted <= set(load_settings(temporary, search_parents=False).hook.pairs()):
-            problem = "the lines did not read back from the [hook.code] table"
-        else:
-            os.replace(temporary, config_path)
-    except (AxiomError, OSError, UnicodeDecodeError) as error:
+        for candidate in _with_mappings(lines, new):
+            temporary.write_text("\n".join(candidate) + "\n", encoding="utf-8")
+            try:
+                pairs = set(load_settings(temporary, search_parents=False).hook.pairs())
+            except AxiomError as error:
+                problem = str(error)
+                continue
+            if wanted <= pairs:
+                os.replace(temporary, config_path)
+                done = True
+                break
+    except (OSError, UnicodeDecodeError) as error:
         problem = str(error)
-    if problem is not None:
+    if not done:
         temporary.unlink(missing_ok=True)
         raise SpecKitError(
             f"Could not add the mappings to {config_path}; the file was left unchanged "
