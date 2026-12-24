@@ -673,6 +673,7 @@ axiom drift [SPEC_DIR] [--json] [--strict]
 - `--json` prints the same report for CI, with what changed and when the deciding verification was recorded.
 - It differs from `axiom diff`, which compares generated code with the build cache. `axiom drift` compares with the last verification, so it also notices a changed spec or constitution, and it works for code mapped under `[hook.code]`.
 - It needs the ledger. Commit `.axiom/ledger.jsonl`; without it every spec and code pair is unverified.
+- With `enable_ledger = false`, `axiom verify` records nothing new, but drift still reads the entries already in the ledger. A pair that matches an old pass stays verified. A pair that has changed stays drift until the ledger is on again and a new result is recorded.
 - A spec is compared by its parsed content, so comments and formatting do not count. Code is compared byte for byte.
 - Drift means "changed since verified", not "wrong". Run `axiom verify` to find out and to record the new result.
 - Python targets only. Files under `generated/<language>/` are not looked at.

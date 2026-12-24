@@ -162,7 +162,8 @@ Known limits:
 - Code mapped to a spec under `[hook.code]` is tracked alongside the generated file; a mapped file that is missing is reported as unimplemented
 
 Known limits:
-- Rests entirely on the ledger. A project that does not commit `.axiom/ledger.jsonl`, or turns the ledger off, shows every spec and code pair as unverified
+- Rests entirely on the ledger. A project with no `.axiom/ledger.jsonl` shows every spec and code pair as unverified
+- Turning the ledger off (`enable_ledger = false`) stops new entries; it does not make drift ignore the entries already there. A pair that matches an old pass stays verified, and a pair that has changed stays drift until the ledger is on again and `axiom verify` records a new result
 - A spec is compared by its parsed content, so comments and formatting do not count as a change; code is compared byte for byte, so a formatting-only change does
 - Says what changed, not whether the code is now wrong. Run `axiom verify` to find out
 - Python targets only; other targets are listed as not tracked

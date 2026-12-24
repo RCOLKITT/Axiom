@@ -208,6 +208,19 @@ class TestReviewCases:
         assert json.loads(done.stdout)["items"][0]["status"] == "unverified"
 
 
+class TestLedgerTurnedOff:
+    def test_entries_already_recorded_still_count(self, project: Path) -> None:
+        _verify(project)
+        (project / "axiom.toml").write_text(
+            "[verification]\nenable_ledger = false\n", encoding="utf-8"
+        )
+        settings = load_settings(project / "axiom.toml", search_parents=False)
+        assert settings.verification.enable_ledger is False
+        assert _only(project).status is Status.VERIFIED
+        (project / CODE).write_text(CORRECT_CODE + "\n# edited\n", encoding="utf-8")
+        assert _only(project).status is Status.DRIFT
+
+
 class TestCommand:
     def test_everything_verified_exits_0(self, project: Path) -> None:
         _verify(project)
