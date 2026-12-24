@@ -38,6 +38,7 @@ logger = structlog.get_logger()
 DRAFT_DIR = "axiom"
 _PLACEHOLDER_INVARIANT = "TODO: Add invariant"
 _NOT_NONE = "output is not None"
+_DOCTEST_LINE = re.compile(r"^\s*>>>", re.MULTILINE)
 _HOOK_CODE = re.compile(r"^\s*\[\s*hook\s*\.\s*code\s*\]\s*(#.*)?$")
 
 
@@ -287,6 +288,13 @@ def _draft(
         )
         return None
     names[info.name] = spec_path
+    unread = len(_DOCTEST_LINE.findall(info.docstring or "")) - len(data["examples"])
+    if unread > 0:
+        skipped.append(
+            f"{code_path}: {unread} doctest line(s) in {info.name}() gave no example. Only a "
+            "call to the function with literal values and a literal result is read; a "
+            "docstring is never executed."
+        )
     return Draft(
         feature=feature.name,
         function=info.name,

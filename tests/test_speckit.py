@@ -437,6 +437,26 @@ class TestReviewCases:
         assert not (project / "ran_args").exists() and not (project / "ran_result").exists()
         assert drafts["sneaky"].examples == 0
 
+    def test_a_doctest_result_is_never_executed_and_the_skip_is_reported(
+        self, project: Path
+    ) -> None:
+        code = project / "src/pricing/discount.py"
+        code.write_text(
+            "def sneaky(x: int) -> int:\n"
+            '    """Do it.\n\n'
+            "    >>> sneaky(1)\n"
+            '    __import__("pathlib").Path("ran_result").touch() or 1\n'
+            '    """\n'
+            "    return x\n"
+        )
+        plan = _plan(project)
+        assert not (project / "ran_result").exists()
+        assert {d.function: d for d in plan.drafts}["sneaky"].examples == 0
+        assert any("1 doctest line(s) in sneaky() gave no example" in n for n in plan.not_converted)
+
+    def test_a_doctest_that_was_read_is_not_reported(self, project: Path) -> None:
+        assert not any("doctest line" in note for note in _plan(project).not_converted)
+
     def test_a_doctest_argument_with_commas_stays_whole(self, project: Path) -> None:
         code = project / "src/pricing/discount.py"
         code.write_text(
