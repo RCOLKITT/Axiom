@@ -15,9 +15,10 @@ import structlog
 from pydantic import BaseModel, Field
 
 from axiom._generated import hash_content
+from axiom.approval import Approval, latest_approvals, state_of
 from axiom.config.settings import Settings
 from axiom.constitution import constitution_hash
-from axiom.errors import AxiomError, SpecParseError, SpecValidationError
+from axiom.errors import AxiomError, ConfigError, SpecParseError, SpecValidationError
 from axiom.hook import code_for_spec
 from axiom.spec import parse_spec_file
 from axiom.spec.models import Spec
@@ -35,6 +36,7 @@ class Status(StrEnum):
 
     VERIFIED = "verified"
     DRIFT = "drift"
+    UNAPPROVED = "unapproved"
     UNVERIFIED = "unverified"
     UNIMPLEMENTED = "unimplemented"
     UNDOCUMENTED = "undocumented"
@@ -52,6 +54,8 @@ class Item(BaseModel):
         reason: Why it has this status, for a person to read.
         changed: For drift, what differs from the last passing verification:
             any of "spec", "code" and "constitution".
+        loosened: For an unapproved spec, the checks it removed or altered
+            since the version a person last approved.
         verified_at: When the verification this status rests on was recorded.
         action: What to do about it; absent when nothing needs doing.
     """
@@ -62,6 +66,7 @@ class Item(BaseModel):
     code_path: str | None = None
     reason: str
     changed: list[str] = Field(default_factory=list)
+    loosened: list[str] = Field(default_factory=list)
     verified_at: str | None = None
     action: str | None = None
 
@@ -284,6 +289,14 @@ def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) ->
     for entry in entries:
         by_spec.setdefault(entry.spec_name, []).append(entry)
     constitution = constitution_hash(settings.get_constitution_path(root))
+    approvals: dict[str, Approval] | None = None
+    if settings.approval.required:
+        try:
+            approvals = latest_approvals(settings.get_approvals_path(root))
+        except ConfigError as error:
+            raise DriftError(
+                f"{error} With approval required, no spec can be judged until it is readable."
+            ) from error
 
     report = DriftReport(ledger_entries=len(entries))
     claimed: set[Path] = set()
@@ -340,12 +353,31 @@ def check_drift(root: Path, settings: Settings, spec_dir: Path | None = None) ->
             )
             continue
         current_spec = spec_hash(spec)
+        approval = state_of(spec, approvals) if approvals is not None else None
         for code_file in code_files:
             current_code = hash_content(code_file.read_text(encoding="utf-8"))
             shown_code = code_file.relative_to(root).as_posix()
             status, reason, changed, when = judge(
                 by_spec.get(spec.spec_name, []), current_spec, current_code, constitution
             )
+            if approval is not None and not approval.approved:
+                # Whatever the ledger says, it was not judged against a spec a person agreed to.
+                report.items.append(
+                    Item(
+                        status=Status.UNAPPROVED,
+                        spec=spec.spec_name,
+                        spec_path=shown,
+                        code_path=shown_code,
+                        reason=approval.reason,
+                        loosened=approval.loosened,
+                        verified_at=when,
+                        action=(
+                            f"A person must review the spec, then run "
+                            f"'axiom approve {shown} --reason \"...\"'."
+                        ),
+                    )
+                )
+                continue
             report.items.append(
                 Item(
                     status=status,

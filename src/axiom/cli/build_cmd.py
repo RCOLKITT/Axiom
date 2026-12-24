@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import click
 import structlog
 
+from axiom.approval import state_for
 from axiom.cache import AXIOM_VERSION, CacheStatus, CacheStore
 from axiom.codegen.generator import generate_code, generate_with_verification
 from axiom.codegen.post_processor import (
@@ -1109,6 +1110,9 @@ def _verify_code(spec: Spec, code: str, settings: Settings, verbose: bool) -> No
             review_error,
             cross,
             cross_error,
+            state_for(spec, settings.get_approvals_path()).approved
+            if settings.approval.required
+            else None,
         )
     print_result(result, verbose=verbose)
     if review:

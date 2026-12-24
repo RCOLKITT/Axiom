@@ -170,6 +170,31 @@ Known limits:
 - Per-target files under `generated/<language>/` are not looked at
 - The ledger does not record which file was verified, only its hash: two code files for one spec are each matched by content
 
+## Phase 12A Complete ✓ — Spec Approval
+
+**Goal:** "Verified" means the code passed against a version of the spec a person agreed to.
+
+Verification proves code against a spec. Before this, code that failed could be made to pass by deleting the example or invariant it failed, and the ledger recorded a pass.
+
+- `axiom approve SPEC --reason "..."` records that a person approves the spec as it is now, in `.axiom/approvals.jsonl` (commit it)
+- Any later change to the spec's content leaves it unapproved. A comment or reformat does not
+- Before recording, and wherever an unapproved spec is reported, the checks the change removed or altered are named: an example removed or given a different expected output, an invariant removed, its check changed or dropped. Adding checks, renaming an example and rewording a description are not listed
+- Opt in with `[approval] required = true` in `axiom.toml`. Then:
+  - `axiom verify` exits 1 when the checks pass against an unapproved spec, and says what was loosened
+  - `axiom drift` reports the pair as `unapproved` and fails
+  - Each ledger entry records `spec_approved`
+  - The MCP verify tool reports `spec_approved`
+  - The write hook hands a spec edit that loosens checks back to the agent, and refuses writes to the approvals file
+- `axiom approve` refuses to run from a coding agent's shell (`CLAUDECODE` or `AXIOM_AGENT` set)
+- `axiom approve --status` lists every spec with its state
+
+**Known limits:**
+- Approval is a record, not a signature. Anyone who can write the file or unset the environment variable can add one. What protects it is review: `.axiom/approvals.jsonl` is one line per approval, so a new line shows in a pull request with who, why and what was loosened. Protect the file with CODEOWNERS
+- Off by default, so existing projects are unchanged until they opt in
+- Only the latest approval of a spec counts. Returning to an older approved version needs approving again
+- Constitution changes are not covered by approval. `axiom drift` already reports a changed constitution as drift
+- The hook reads `Write` and `Edit` events. A spec changed by a shell command is caught by `axiom verify` and `axiom drift`, not by the hook
+
 ## Next: Spec Kit integration
 
 ---

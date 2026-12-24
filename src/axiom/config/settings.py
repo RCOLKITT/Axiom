@@ -106,6 +106,17 @@ class HookSettings(BaseModel):
     check_all_python: bool = False
 
 
+class ApprovalSettings(BaseModel):
+    """Settings for spec approval.
+
+    Attributes:
+        required: When true, a spec counts as verified only if a person has
+            approved the version that was verified.
+    """
+
+    required: bool = False
+
+
 class Settings(BaseModel):
     """Complete Axiom settings.
 
@@ -117,6 +128,7 @@ class Settings(BaseModel):
         logging: Logging settings.
         security: Security settings.
         hook: Agent write hook settings.
+        approval: Spec approval settings.
         config_path: Path to the loaded config file (if any).
     """
 
@@ -127,6 +139,7 @@ class Settings(BaseModel):
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     hook: HookSettings = Field(default_factory=HookSettings)
+    approval: ApprovalSettings = Field(default_factory=ApprovalSettings)
     config_path: Path | None = None
 
     def get_model_for_target(self, target: str) -> str:
@@ -218,6 +231,21 @@ class Settings(BaseModel):
         """
         base = base_path or Path.cwd()
         return base / ".axiom" / "constitution.yaml"
+
+    def get_approvals_path(self, base_path: Path | None = None) -> Path:
+        """Get the absolute path to the spec approvals file.
+
+        It lives beside the ledger and the constitution so it can be committed.
+
+        Args:
+            base_path: Base path to resolve relative paths from.
+                      Defaults to current working directory.
+
+        Returns:
+            Absolute path to the approvals file, which may not exist.
+        """
+        base = base_path or Path.cwd()
+        return base / ".axiom" / "approvals.jsonl"
 
     def get_decisions_path(self, base_path: Path | None = None) -> Path:
         """Get the absolute path to the false-positive decisions file.
@@ -321,6 +349,8 @@ def load_settings(
 
         if "hook" in data:
             settings_data["hook"] = data["hook"]
+        if "approval" in data:
+            settings_data["approval"] = data["approval"]
 
         settings_data["config_path"] = found_path
 

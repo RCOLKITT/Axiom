@@ -16,6 +16,7 @@ except ImportError:
     pass  # dotenv not installed, skip
 
 from axiom import __version__
+from axiom.cli.approve_cmd import approve
 from axiom.cli.build_all_cmd import build_all
 from axiom.cli.build_cmd import build
 from axiom.cli.cache_cmd import cache
@@ -123,6 +124,7 @@ cli.add_command(provenance)
 cli.add_command(ledger)
 cli.add_command(constitution)
 cli.add_command(decisions)
+cli.add_command(approve)
 cli.add_command(prove)
 cli.add_command(lsp)
 cli.add_command(diff)

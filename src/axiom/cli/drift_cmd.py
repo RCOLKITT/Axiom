@@ -18,6 +18,7 @@ _MARKS = {
     "unimplemented": ("○", "yellow"),
     "undocumented": ("○", "yellow"),
     "invalid": ("✗", "red"),
+    "unapproved": ("✗", "red"),
 }
 
 
@@ -67,7 +68,7 @@ def drift(spec_dir: str | None, as_json: bool, strict: bool) -> None:
     except AxiomError as error:
         raise click.ClickException(str(error)) from error
 
-    failing = {Status.DRIFT, Status.UNVERIFIED, Status.INVALID}
+    failing = {Status.DRIFT, Status.UNVERIFIED, Status.INVALID, Status.UNAPPROVED}
     if strict:
         failing |= {Status.UNIMPLEMENTED, Status.UNDOCUMENTED}
     failed = any(item.status in failing for item in report.items)
@@ -86,6 +87,8 @@ def drift(spec_dir: str | None, as_json: bool, strict: bool) -> None:
         click.echo(
             f"  {click.style(mark, fg=colour)} {item.status.value:<13} {name}: {item.reason}"
         )
+        for line in item.loosened:
+            click.echo(f"      loosened: {line}")
         if item.action:
             click.echo(f"      {item.action}")
     for line in report.not_tracked:
