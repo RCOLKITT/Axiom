@@ -27,7 +27,7 @@ from axiom.codegen.prompt_builder import build_spec_description
 from axiom.errors import APIError, AxiomError
 from axiom.spec.models import Example, ExpectedOutput
 from axiom.verify._worker import evaluate_check
-from axiom.verify.adversarial import fits_interface
+from axiom.verify.adversarial import fits_interface, parsed_reply
 from axiom.verify.example_runner import run_example
 from axiom.verify.isolation import IsolatedFunction
 from axiom.verify.models import CheckStatus
@@ -377,17 +377,20 @@ def run_cross_vendor_verification(spec: Spec, code: str, settings: Settings) -> 
 
     limit = settings.verification.cross_vendor_tests
     description = build_spec_description(spec, include_intent=not settings.security.strip_intent)
-    response = call_independent_model(
-        system_prompt=SYSTEM_PROMPT,
-        user_prompt=(
-            f"Write up to {limit} test cases.\n\n<specification>\n{description}\n</specification>"
+    tests = parsed_reply(
+        lambda: call_independent_model(
+            system_prompt=SYSTEM_PROMPT,
+            user_prompt=(
+                f"Write up to {limit} test cases.\n\n"
+                f"<specification>\n{description}\n</specification>"
+            ),
+            model=model,
+            provider=provider,
+            temperature=settings.generation.temperature,
+            timeout=settings.generation.timeout_seconds,
         ),
-        model=model,
-        provider=provider,
-        temperature=settings.generation.temperature,
-        timeout=settings.generation.timeout_seconds,
-    )
-    tests = _parse_tests(response)[:limit]
+        _parse_tests,
+    )[:limit]
 
     param_types = spec.get_parameter_types()
     disputed: list[Dispute] = []

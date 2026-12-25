@@ -218,7 +218,25 @@ Spec Kit keeps each feature as Markdown in `specs/<feature>/`: user stories with
 - The layout was read from Spec Kit's own templates at version 1.5.2.dev0 (December 2026). The test project is written to those templates; the adapter has not been run on a third party's project
 - Nothing is installed into Spec Kit. A Spec Kit extension that runs these commands after its implement step is not built
 
-## Next: Live-model proof, then release 0.2.0
+## Phase 12C Complete ✓ — Live-Model Proof
+
+**Done:**
+- Adversarial review and cross-vendor verification run over all 51 specs in `specs/self/` against a model from another vendor; results in `.axiom/ledger.jsonl`
+- 14 specs with findings: 5 with reproduced code bugs, 4 where the code breaks a stated invariant, 4 where the spec leaves a case open, 1 false positive
+- Accept and revoke exercised on the false positive (`.axiom/decisions.jsonl`)
+- Write-up: `docs/blog/what-a-second-model-caught.md`
+
+**Fixed on the way:**
+- `--adversarial-model` accepts a model from any vendor (it always used the Anthropic client)
+- A model call is retried without `temperature` when the model refuses the value
+- A malformed model reply is asked for once more before the check is reported as not run
+
+**Known limits:**
+- One reviewer model and one run; the reviewer and the test writer were the same model
+- The Anthropic-hosted path of the adversarial review was not run live in this pass
+- The bugs found in `generated/` are not fixed; those specs stay failed in the ledger until the code is regenerated or the spec is settled
+
+## Next: Release 0.2.0
 
 ---
 

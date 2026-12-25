@@ -687,3 +687,31 @@ class TestReviewerVendor:
         run_adversarial_review(spec, CORRECT_CODE, settings)
 
         assert calls[0]["model"] == "claude-some-model"
+
+
+class TestMalformedReply:
+    def test_a_malformed_reply_is_asked_for_once_more(
+        self, monkeypatch: pytest.MonkeyPatch, spec: Spec, settings: Settings
+    ) -> None:
+        good = json.dumps({"candidates": [{"input": {"value": 7}, "reason": "probe"}]})
+        replies = iter(['{"candidates": [{"input": {value: 7}}]}', good])
+        monkeypatch.setattr(adversarial, "call_llm", lambda **_: next(replies))
+
+        result = run_adversarial_review(spec, CORRECT_CODE, settings)
+
+        assert result.proposed == 1
+
+    def test_two_malformed_replies_are_reported(
+        self, monkeypatch: pytest.MonkeyPatch, spec: Spec, settings: Settings
+    ) -> None:
+        calls: list[int] = []
+
+        def broken(**_: Any) -> str:
+            calls.append(1)
+            return "not json"
+
+        monkeypatch.setattr(adversarial, "call_llm", broken)
+
+        with pytest.raises(AxiomError, match="could not be parsed"):
+            run_adversarial_review(spec, CORRECT_CODE, settings)
+        assert len(calls) == 2
