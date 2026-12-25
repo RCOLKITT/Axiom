@@ -651,3 +651,39 @@ class TestReviewFollowUps:
         assert "AXIOM GENERATED" in review_calls[-1]["user_prompt"], "last review sees the file"
         entries = read_entries(tmp_path / ".axiom" / "ledger.jsonl")
         assert entries[-1].adversarial is not None
+
+
+class TestReviewerVendor:
+    def test_a_model_from_another_vendor_is_called_through_its_own_client(
+        self, monkeypatch: pytest.MonkeyPatch, spec: Spec, settings: Settings
+    ) -> None:
+        from axiom.verify import cross_vendor
+
+        calls: list[dict[str, Any]] = []
+
+        def fake_independent(**kwargs: Any) -> str:
+            calls.append(kwargs)
+            return json.dumps({"candidates": [{"input": {"value": -5}, "reason": "probe"}]})
+
+        def author_client(**_: Any) -> str:
+            raise AssertionError("the author's client must not be used for another vendor")
+
+        monkeypatch.setattr(cross_vendor, "call_independent_model", fake_independent)
+        monkeypatch.setattr(adversarial, "call_llm", author_client)
+        settings.verification.adversarial_model = "openai/some-model"
+
+        result = run_adversarial_review(spec, BUGGY_CODE, settings)
+
+        assert calls[0]["model"] == "openai/some-model"
+        assert calls[0]["provider"] == "openai"
+        assert len(result.confirmed) == 1
+
+    def test_the_authors_models_keep_their_client(
+        self, monkeypatch: pytest.MonkeyPatch, spec: Spec, settings: Settings
+    ) -> None:
+        calls = _mock_model(monkeypatch, [{"value": 7}])
+        settings.verification.adversarial_model = "claude-some-model"
+
+        run_adversarial_review(spec, CORRECT_CODE, settings)
+
+        assert calls[0]["model"] == "claude-some-model"

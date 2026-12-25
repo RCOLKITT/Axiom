@@ -145,6 +145,52 @@ def unreviewable_reason(spec: Spec) -> str | None:
     return None
 
 
+def _ask_reviewer(user_prompt: str, model: str, temperature: float, timeout: int) -> str:
+    """Send the review prompt to the model, through the client its vendor needs.
+
+    Args:
+        user_prompt: The spec and the code to review.
+        model: The reviewing model. A model from another vendor is written
+            as LiteLLM takes it, such as "provider/model-name".
+        temperature: Sampling temperature.
+        timeout: Request timeout in seconds.
+
+    Returns:
+        The raw response text.
+
+    Raises:
+        APIError: If the call fails.
+    """
+    # Imported here: cross_vendor imports this module.
+    from axiom.verify.cross_vendor import (
+        AUTHOR_PROVIDER,
+        call_independent_model,
+        model_provider,
+    )
+
+    try:
+        provider = model_provider(model)
+    except AxiomError:
+        # A bare name is one of the author's models, as it is for generation.
+        provider = AUTHOR_PROVIDER
+    if provider == AUTHOR_PROVIDER:
+        return call_llm(
+            system_prompt=SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            model=model,
+            temperature=temperature,
+            timeout=timeout,
+        )
+    return call_independent_model(
+        system_prompt=SYSTEM_PROMPT,
+        user_prompt=user_prompt,
+        model=model,
+        provider=provider,
+        temperature=temperature,
+        timeout=timeout,
+    )
+
+
 def _parse_candidates(response: str) -> list[Candidate]:
     """Extract proposed inputs from the model's response.
 
@@ -288,12 +334,11 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
         f"<specification>\n{description}\n</specification>\n\n"
         f"<implementation>\n{code}\n</implementation>"
     )
-    response = call_llm(
-        system_prompt=SYSTEM_PROMPT,
-        user_prompt=user_prompt,
-        model=model,
-        temperature=settings.generation.temperature,
-        timeout=settings.generation.timeout_seconds,
+    response = _ask_reviewer(
+        user_prompt,
+        model,
+        settings.generation.temperature,
+        settings.generation.timeout_seconds,
     )
     candidates = _parse_candidates(response)[:limit]
 

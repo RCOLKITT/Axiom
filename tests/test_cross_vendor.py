@@ -330,6 +330,64 @@ class TestDidNotRun:
             )
         assert "no key" in str(error.value)
 
+    def test_a_model_that_refuses_the_temperature_is_asked_again_without_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        import litellm
+
+        calls: list[dict[str, Any]] = []
+
+        def completion(**kwargs: Any) -> Any:
+            calls.append(kwargs)
+            if "temperature" in kwargs:
+                raise litellm.BadRequestError(
+                    message="'temperature' does not support 0.0 with this model",
+                    model=TESTER,
+                    llm_provider="openai",
+                )
+            message = SimpleNamespace(content="ok")
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+        monkeypatch.setattr(litellm, "completion", completion)
+
+        text = cross_vendor.call_independent_model(
+            system_prompt="s",
+            user_prompt="u",
+            model=TESTER,
+            provider="openai",
+            temperature=0.0,
+            timeout=5,
+        )
+
+        assert text == "ok"
+        assert ["temperature" in call for call in calls] == [True, False]
+
+    def test_another_refusal_is_not_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import litellm
+
+        calls: list[dict[str, Any]] = []
+
+        def completion(**kwargs: Any) -> None:
+            calls.append(kwargs)
+            raise litellm.BadRequestError(
+                message="unknown model", model=TESTER, llm_provider="openai"
+            )
+
+        monkeypatch.setattr(litellm, "completion", completion)
+
+        with pytest.raises(APIError, match="unknown model"):
+            cross_vendor.call_independent_model(
+                system_prompt="s",
+                user_prompt="u",
+                model=TESTER,
+                provider="openai",
+                temperature=0.0,
+                timeout=5,
+            )
+        assert len(calls) == 1
+
 
 class TestLedger:
     def test_records_counts_and_fails_on_a_dispute(
