@@ -13,12 +13,13 @@ from typing import Any
 
 import structlog
 
+from axiom import __version__
 from axiom.spec.models import Spec
 
 logger = structlog.get_logger()
 
 # Axiom version for cache invalidation
-AXIOM_VERSION = "0.1.0"
+AXIOM_VERSION = __version__
 
 
 def compute_cache_key(

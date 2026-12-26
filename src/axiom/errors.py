@@ -8,7 +8,9 @@ All Axiom errors inherit from AxiomError and provide:
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Sequence
+from typing import Any
 
 
 class AxiomError(Exception):
@@ -173,3 +175,26 @@ class SecurityError(AxiomError):
         self.message = message
         location = f"{file_path}: " if file_path else ""
         super().__init__(f"{location}{message}")
+
+
+def require_extra(package: str, extra: str, feature: str) -> Any:
+    """Import a package that ships in an optional extra.
+
+    Args:
+        package: The module to import, such as "litellm".
+        extra: The extra of axiom-spec that installs it.
+        feature: What needs it, to start the error message.
+
+    Returns:
+        The imported module. Typed as Any: its attributes are not known here.
+
+    Raises:
+        AxiomError: If the package is not installed, with the command that installs it.
+    """
+    try:
+        return importlib.import_module(package)
+    except ImportError as error:
+        raise AxiomError(
+            f"{feature} needs the '{package.split('.')[0]}' package, which is not installed. "
+            f"Install it with: pip install 'axiom-spec[{extra}]'"
+        ) from error

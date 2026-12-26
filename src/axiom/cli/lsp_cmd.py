@@ -45,6 +45,12 @@ def lsp(stdio: bool, tcp: bool, host: str, port: int) -> None:
     For other editors, configure the LSP client to run:
         axiom lsp --stdio
     """
+    from axiom.errors import AxiomError, require_extra
+
+    try:
+        require_extra("pygls", "lsp", "The language server")
+    except AxiomError as error:
+        raise click.ClickException(str(error)) from error
     from axiom.lsp.server import create_server
 
     server = create_server()

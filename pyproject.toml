@@ -1,6 +1,6 @@
 [project]
 name = "axiom-spec"
-version = "0.1.0"
+version = "0.2.0"
 description = "Compile .axiom specs into verified Python code using LLMs. Specs are source, code is cache."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -34,15 +34,11 @@ dependencies = [
     "click>=8.1.0",
     "pydantic>=2.0.0",
     "pyyaml>=6.0.0",
-    "litellm>=1.0.0",
     "anthropic>=0.18.0",
+    "hypothesis>=6.100.0",
     "structlog>=24.0.0",
     "tomli>=2.0.0",
     "python-dotenv>=1.0.0",
-    "fastapi>=0.110.0",
-    "httpx>=0.27.0",
-    "pygls>=1.3.0",
-    "lsprotocol>=2024.0.0",
     "watchdog>=4.0.0",
 ]
 
@@ -53,10 +49,17 @@ Repository = "https://github.com/RCOLKITT/Axiom"
 Issues = "https://github.com/RCOLKITT/Axiom/issues"
 
 [project.optional-dependencies]
+# Cross-vendor verification, and an adversarial reviewer from another vendor
+cross-vendor = ["litellm>=1.0.0"]
+# Verifying python:fastapi specs
+fastapi = ["fastapi>=0.110.0", "httpx>=0.27.0"]
+# The language server (axiom lsp, axiom-lsp)
+lsp = ["pygls>=1.3.0", "lsprotocol>=2024.0.0"]
+all = ["axiom-spec[cross-vendor,fastapi,lsp]"]
 dev = [
+    "axiom-spec[cross-vendor,fastapi,lsp]",
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
-    "hypothesis>=6.100.0",
     "ruff>=0.4.0",
     "mypy>=1.10.0",
     "types-PyYAML>=6.0.0",

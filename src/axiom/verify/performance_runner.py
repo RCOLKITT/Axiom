@@ -13,6 +13,7 @@ from typing import Any
 
 import structlog
 
+from axiom.errors import require_extra
 from axiom.spec.models import Example, Spec
 from axiom.verify.models import CheckStatus, PerformanceResult
 
@@ -279,6 +280,7 @@ def _load_router(code: str) -> tuple[Any, Any]:
 
         router = module.router
 
+        require_extra("fastapi", "fastapi", "Verifying a python:fastapi spec")
         from fastapi import FastAPI
 
         app = FastAPI()

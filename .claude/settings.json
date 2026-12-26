@@ -33,7 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c 'FILE=\"$TOOL_INPUT_PATH\"; if [[ \"$FILE\" == *.py ]]; then uv run ruff format \"$FILE\" 2>/dev/null; uv run ruff check --fix \"$FILE\" 2>/dev/null; fi'",
+            "command": "bash -c 'FILE=$(python3 -c \"import json,sys; print(json.load(sys.stdin).get(\\\"tool_input\\\",{}).get(\\\"file_path\\\",\\\"\\\"))\"); if [[ \"$FILE\" == *.py ]]; then uv run ruff format \"$FILE\" 2>/dev/null; uv run ruff check --fix \"$FILE\" 2>/dev/null; fi; exit 0'",
             "timeout": 15000
           }
         ]
@@ -57,7 +57,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c 'echo \"\\n🔍 Running quality checks...\"; ERRORS=0; uv run ruff check src/ 2>&1 || ERRORS=$((ERRORS+1)); uv run mypy src/ --ignore-missing-imports 2>&1 || ERRORS=$((ERRORS+1)); if [ $ERRORS -gt 0 ]; then echo \"⚠️  Quality issues detected. Consider fixing before moving on.\"; fi'",
+            "command": "bash -c 'echo \"\\n\ud83d\udd0d Running quality checks...\"; ERRORS=0; uv run ruff check src/ 2>&1 || ERRORS=$((ERRORS+1)); uv run mypy src/ --ignore-missing-imports 2>&1 || ERRORS=$((ERRORS+1)); if [ $ERRORS -gt 0 ]; then echo \"\u26a0\ufe0f  Quality issues detected. Consider fixing before moving on.\"; fi'",
             "timeout": 60000
           }
         ]
