@@ -1,62 +1,56 @@
-import { 
-  FileText, 
-  GitBranch, 
-  RefreshCw, 
-  Shield, 
-  Zap, 
-  Users 
-} from "lucide-react"
+import { Bot, FileCheck, GitCompare, ScrollText, ShieldCheck, Swords } from "lucide-react"
 
 const features = [
   {
-    icon: FileText,
-    title: "Specs, Not Code",
+    icon: FileCheck,
+    title: "Examples and invariants",
     description:
-      "Define behavior in Axiom's spec language — natural language intent paired with typed I/O examples, invariants, and performance bounds.",
+      "Every example in the spec is run. Every invariant is tested with generated inputs, and a failure comes back as the smallest input that breaks it.",
   },
   {
-    icon: GitBranch,
-    title: "Version Specs in Git",
+    icon: Swords,
+    title: "A second model attacks",
     description:
-      "Every change is a spec change. Pull requests review spec diffs. Code diffs don't exist because code is a build artifact.",
+      "Another model proposes inputs it expects to break the code, or writes tests from the spec alone. Axiom runs each one. Only an observed failure counts.",
   },
   {
-    icon: RefreshCw,
-    title: "Regenerate on Demand",
+    icon: ShieldCheck,
+    title: "Rules checked without a model",
     description:
-      "Code is regenerated from specs, verified against all assertions, and cached until the spec changes. Migration is trivial.",
+      "A constitution file bans calls, imports and patterns across the project. Code that breaks a safety rule is not run at all.",
   },
   {
-    icon: Shield,
-    title: "Verified by Default",
+    icon: GitCompare,
+    title: "Approval and drift",
     description:
-      "Multi-layer verification: syntactic, example-based, property-based, performance, and integration. Ship with confidence.",
+      "A pass can be tied to the spec version a person approved. Remove an invariant, or edit the code after it passed, and the status changes.",
   },
   {
-    icon: Zap,
-    title: "Debug at Spec Level",
+    icon: ScrollText,
+    title: "A record you can audit",
     description:
-      "When production behavior is wrong, the fix is always a spec change. Surface spec gaps, not code bugs.",
+      "Each verification is appended to a hash-chained ledger in your repository. Editing or deleting an entry breaks the chain.",
   },
   {
-    icon: Users,
-    title: "Onboard in Hours",
+    icon: Bot,
+    title: "Honest results",
     description:
-      "New engineers read the spec — the complete, human-readable, verified description of system behavior. No legacy code archaeology.",
+      "PASSED, FAILED or NOT VERIFIED, with a list of what was not assessed. A run where no check executed is never reported as a pass.",
   },
 ]
 
 export function FeaturesSection() {
   return (
-    <section className="border-t border-border py-20 md:py-28">
+    <section id="checks" className="border-t border-border py-20 md:py-28">
       <div className="container mx-auto px-4 md:px-6">
         <div className="mb-16 text-center">
-          <h2 className="text-3xl font-bold md:text-4xl">
-            A new paradigm for software development
-          </h2>
+          <p className="mb-4 text-sm font-medium uppercase tracking-wider text-accent">
+            What It Checks
+          </p>
+          <h2 className="text-3xl font-bold md:text-4xl">Verification in layers</h2>
           <p className="mx-auto mt-4 max-w-2xl text-muted-foreground">
-            Axiom inverts the relationship between code and specifications. 
-            The result is software that&apos;s easier to understand, maintain, and evolve.
+            The first three run on your machine with no model and no API key. The model-backed
+            checks are optional.
           </p>
         </div>
 
@@ -70,9 +64,7 @@ export function FeaturesSection() {
                 <feature.icon className="h-5 w-5 text-accent" />
               </div>
               <h3 className="mb-2 font-semibold">{feature.title}</h3>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {feature.description}
-              </p>
+              <p className="text-sm leading-relaxed text-muted-foreground">{feature.description}</p>
             </div>
           ))}
         </div>

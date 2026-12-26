@@ -28,12 +28,6 @@ pip install "axiom-spec[lsp]"            # the language server
 pip install "axiom-spec[all]"
 ```
 
-> **Version note:** this documents 0.2.0. If `pip` installs 0.1.0, the release has not reached PyPI yet; install from GitHub instead:
->
-> ```bash
-> pip install git+https://github.com/RCOLKITT/Axiom
-> ```
-
 ## Setup
 
 ### 1. Set your API key

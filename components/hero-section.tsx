@@ -17,39 +17,43 @@ export function HeroSection() {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
             </span>
-            Now in private beta
+            Open source · v0.2.0 on PyPI
           </div>
           
           {/* Main headline */}
           <h1 className="text-balance text-4xl font-bold tracking-tight md:text-5xl lg:text-6xl">
-            Write specs, not code.
+            The spec is the source of truth.
             <br />
             <span className="text-muted-foreground">
-              Let machines do the rest.
+              Code is a disposable cache.
             </span>
           </h1>
           
           {/* Subheadline */}
           <p className="mx-auto mt-6 max-w-2xl text-balance text-lg text-muted-foreground md:text-xl">
-            Axiom is a development platform where humans write executable specifications 
-            and machines generate, verify, and maintain the code.
+            Axiom checks AI-written code against a spec you can read. It runs the examples,
+            tests the invariants, lets a second model attack the code, and records every result.
           </p>
           
           {/* CTA buttons */}
           <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
-            <Button size="lg" className="h-12 px-8 text-base">
-              Get Early Access
-              <ArrowRight className="ml-2 h-4 w-4" />
+            <Button size="lg" className="h-12 px-8 text-base" asChild>
+              <a href="#install">
+                Get started
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </a>
             </Button>
-            <Button variant="outline" size="lg" className="h-12 px-8 text-base">
-              <Github className="mr-2 h-4 w-4" />
-              Star on GitHub
+            <Button variant="outline" size="lg" className="h-12 px-8 text-base" asChild>
+              <a href="https://github.com/RCOLKITT/Axiom" target="_blank" rel="noopener noreferrer">
+                <Github className="mr-2 h-4 w-4" />
+                View on GitHub
+              </a>
             </Button>
           </div>
           
           {/* Social proof hint */}
-          <p className="mt-8 text-sm text-muted-foreground">
-            Join 2,400+ engineers rethinking how software is built.
+          <p className="mt-8 font-mono text-sm text-muted-foreground">
+            pip install axiom-spec
           </p>
         </div>
       </div>

@@ -7,14 +7,14 @@ export function CoreInsight() {
             The Core Insight
           </p>
           <blockquote className="text-2xl font-semibold leading-relaxed md:text-3xl lg:text-4xl">
-            <span className="text-foreground">&ldquo;Code is a compiled artifact.</span>
+            <span className="text-foreground">&ldquo;When a model writes the code,</span>
             <br />
-            <span className="text-accent">Specifications are the source code.&rdquo;</span>
+            <span className="text-accent">the spec is what you review.&rdquo;</span>
           </blockquote>
           <p className="mx-auto mt-8 max-w-2xl text-muted-foreground">
-            If LLMs can reliably generate code from specs, then maintaining code is unnecessary. 
-            You maintain the spec. Code is regenerated on demand, verified against the spec&apos;s 
-            assertions, and cached until the spec changes.
+            A spec states what the code must do: examples that must pass and properties that must
+            always hold. Axiom runs them against the code, whoever wrote it. A model can propose
+            an input or write a test, but only a failure Axiom observed by running the code counts.
           </p>
         </div>
       </div>
