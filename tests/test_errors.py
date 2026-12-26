@@ -83,3 +83,17 @@ class TestFeaturesWithoutTheirExtra:
 
         assert stop.value.code == 1
         assert "pip install 'axiom-spec[lsp]'" in capsys.readouterr().err
+
+    def test_an_unknown_provider_is_not_sent_to_the_authors_client(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from axiom.errors import AxiomError
+        from axiom.verify import adversarial
+
+        def author_client(**_: object) -> str:
+            raise AssertionError("a model written with a provider is not the author's")
+
+        monkeypatch.setattr(adversarial, "call_llm", author_client)
+
+        with pytest.raises(AxiomError, match="Cannot tell which provider"):
+            adversarial._ask_reviewer("prompt", "no-such-provider/some-model", 0.0, 5)
