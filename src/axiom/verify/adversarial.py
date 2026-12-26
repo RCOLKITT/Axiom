@@ -12,6 +12,7 @@ from is reported separately and fails the review, but is not called a violation.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -143,6 +144,77 @@ def unreviewable_reason(spec: Spec) -> str | None:
             "so there is nothing to test proposed inputs against"
         )
     return None
+
+
+def parsed_reply[T](ask: Callable[[], str], parse: Callable[[str], list[T]]) -> list[T]:
+    """Ask a model and parse its reply, asking once more if the reply is malformed.
+
+    Models now and then return JSON that does not parse. One more request
+    costs little; a second malformed reply is reported.
+
+    Args:
+        ask: Makes the model call and returns the raw reply.
+        parse: Turns a reply into items, raising AxiomError if it cannot.
+
+    Returns:
+        The parsed items.
+
+    Raises:
+        AxiomError: If the second reply cannot be parsed either.
+        APIError: If a model call fails.
+    """
+    reply = ask()
+    try:
+        return parse(reply)
+    except AxiomError as error:
+        logger.info("Model reply could not be parsed; asking once more", error=str(error))
+    return parse(ask())
+
+
+def _ask_reviewer(user_prompt: str, model: str, temperature: float, timeout: int) -> str:
+    """Send the review prompt to the model, through the client its vendor needs.
+
+    Args:
+        user_prompt: The spec and the code to review.
+        model: The reviewing model. A model from another vendor is written
+            as LiteLLM takes it, such as "provider/model-name".
+        temperature: Sampling temperature.
+        timeout: Request timeout in seconds.
+
+    Returns:
+        The raw response text.
+
+    Raises:
+        APIError: If the call fails.
+    """
+    # Imported here: cross_vendor imports this module.
+    from axiom.verify.cross_vendor import (
+        AUTHOR_PROVIDER,
+        call_independent_model,
+        model_provider,
+    )
+
+    try:
+        provider = model_provider(model)
+    except AxiomError:
+        # A bare name is one of the author's models, as it is for generation.
+        provider = AUTHOR_PROVIDER
+    if provider == AUTHOR_PROVIDER:
+        return call_llm(
+            system_prompt=SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            model=model,
+            temperature=temperature,
+            timeout=timeout,
+        )
+    return call_independent_model(
+        system_prompt=SYSTEM_PROMPT,
+        user_prompt=user_prompt,
+        model=model,
+        provider=provider,
+        temperature=temperature,
+        timeout=timeout,
+    )
 
 
 def _parse_candidates(response: str) -> list[Candidate]:
@@ -288,14 +360,15 @@ def run_adversarial_review(spec: Spec, code: str, settings: Settings) -> Adversa
         f"<specification>\n{description}\n</specification>\n\n"
         f"<implementation>\n{code}\n</implementation>"
     )
-    response = call_llm(
-        system_prompt=SYSTEM_PROMPT,
-        user_prompt=user_prompt,
-        model=model,
-        temperature=settings.generation.temperature,
-        timeout=settings.generation.timeout_seconds,
-    )
-    candidates = _parse_candidates(response)[:limit]
+    candidates = parsed_reply(
+        lambda: _ask_reviewer(
+            user_prompt,
+            model,
+            settings.generation.temperature,
+            settings.generation.timeout_seconds,
+        ),
+        _parse_candidates,
+    )[:limit]
 
     param_types = spec.get_parameter_types()
     checks = [inv for inv in spec.invariants if inv.check]

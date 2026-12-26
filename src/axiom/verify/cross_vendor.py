@@ -27,7 +27,7 @@ from axiom.codegen.prompt_builder import build_spec_description
 from axiom.errors import APIError, AxiomError
 from axiom.spec.models import Example, ExpectedOutput
 from axiom.verify._worker import evaluate_check
-from axiom.verify.adversarial import fits_interface
+from axiom.verify.adversarial import fits_interface, parsed_reply
 from axiom.verify.example_runner import run_example
 from axiom.verify.isolation import IsolatedFunction
 from axiom.verify.models import CheckStatus
@@ -178,6 +178,25 @@ def resolve_provider(model: str) -> str:
     return provider
 
 
+def model_provider(model: str) -> str:
+    """Name the vendor behind a model, wherever it is hosted.
+
+    Args:
+        model: A model name.
+
+    Returns:
+        The author's vendor for any of its models, even one hosted by
+        another provider; otherwise the provider that serves the model.
+
+    Raises:
+        AxiomError: If the provider cannot be determined.
+    """
+    lowered = model.lower()
+    if any(marker in lowered for marker in _AUTHOR_MARKERS):
+        return AUTHOR_PROVIDER
+    return resolve_provider(model)
+
+
 def require_independent(model: str) -> str:
     """Check that a model comes from a different vendor than the code's author.
 
@@ -193,9 +212,7 @@ def require_independent(model: str) -> str:
     Raises:
         AxiomError: If the model is from the author's vendor, or its provider is unknown.
     """
-    lowered = model.lower()
-    same_vendor = any(marker in lowered for marker in _AUTHOR_MARKERS)
-    provider = AUTHOR_PROVIDER if same_vendor else resolve_provider(model)
+    provider = model_provider(model)
     if provider == AUTHOR_PROVIDER:
         raise AxiomError(
             f"Cross-vendor verification did not run: '{model}' comes from the same vendor "
@@ -233,17 +250,23 @@ def call_independent_model(
         APIError: If the call fails or returns no text.
     """
     import litellm
+    from litellm.exceptions import BadRequestError
 
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
     try:
-        response = litellm.completion(
-            model=model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=temperature,
-            timeout=timeout,
-        )
+        try:
+            response = litellm.completion(
+                model=model, messages=messages, temperature=temperature, timeout=timeout
+            )
+        except BadRequestError as refused:
+            if "temperature" not in str(refused).lower():
+                raise
+            # Some models accept only their own default temperature.
+            logger.info("Model refused the temperature; using its default", model=model)
+            response = litellm.completion(model=model, messages=messages, timeout=timeout)
         text = response.choices[0].message.content
     except Exception as e:
         raise APIError(
@@ -354,17 +377,20 @@ def run_cross_vendor_verification(spec: Spec, code: str, settings: Settings) -> 
 
     limit = settings.verification.cross_vendor_tests
     description = build_spec_description(spec, include_intent=not settings.security.strip_intent)
-    response = call_independent_model(
-        system_prompt=SYSTEM_PROMPT,
-        user_prompt=(
-            f"Write up to {limit} test cases.\n\n<specification>\n{description}\n</specification>"
+    tests = parsed_reply(
+        lambda: call_independent_model(
+            system_prompt=SYSTEM_PROMPT,
+            user_prompt=(
+                f"Write up to {limit} test cases.\n\n"
+                f"<specification>\n{description}\n</specification>"
+            ),
+            model=model,
+            provider=provider,
+            temperature=settings.generation.temperature,
+            timeout=settings.generation.timeout_seconds,
         ),
-        model=model,
-        provider=provider,
-        temperature=settings.generation.temperature,
-        timeout=settings.generation.timeout_seconds,
-    )
-    tests = _parse_tests(response)[:limit]
+        _parse_tests,
+    )[:limit]
 
     param_types = spec.get_parameter_types()
     disputed: list[Dispute] = []
