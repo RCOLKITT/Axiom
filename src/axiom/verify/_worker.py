@@ -93,7 +93,7 @@ def read_frame(stream: IO[bytes]) -> bytes | None:
     return body if len(body) == length else None
 
 
-def _load(code: str, function_name: str) -> Callable[..., Any]:
+def load_function(code: str, function_name: str) -> Callable[..., Any]:
     """Import generated code from a temporary file and return its function.
 
     Args:
@@ -128,7 +128,7 @@ def _load(code: str, function_name: str) -> Callable[..., Any]:
     return func
 
 
-def _handle(func: Callable[..., Any], request: dict[str, Any]) -> tuple[Any, ...]:
+def handle_call(func: Callable[..., Any], request: dict[str, Any]) -> tuple[Any, ...]:
     """Run one call and describe what happened.
 
     Args:
@@ -177,7 +177,7 @@ def main() -> None:
     sys.path[:] = init["sys_path"]
 
     try:
-        func = _load(init["code"], init["function_name"])
+        func = load_function(init["code"], init["function_name"])
     except KeyboardInterrupt:
         raise
     except BaseException as e:
@@ -186,7 +186,7 @@ def main() -> None:
     write_frame(replies, pickle.dumps(("ready",)))
 
     while (frame := read_frame(requests)) is not None:
-        reply = _handle(func, pickle.loads(frame))
+        reply = handle_call(func, pickle.loads(frame))
         try:
             payload = pickle.dumps(reply)
         except Exception as e:

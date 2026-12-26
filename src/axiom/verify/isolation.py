@@ -6,6 +6,10 @@ call does not answer in time.
 
 The parent unpickles what the worker sends back. That is no wider than before:
 the same generated code used to run inside the parent process.
+
+Where the platform has no processes (Python compiled to WebAssembly, as in a
+browser), the code runs in this process and no deadline applies here. The host
+must supply one, for example by running Axiom in a Web Worker it can terminate.
 """
 
 from __future__ import annotations
@@ -16,13 +20,14 @@ import queue
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 import structlog
 
-from axiom.verify._worker import read_frame, write_frame
+from axiom.verify._worker import handle_call, load_function, read_frame, write_frame
 
 logger = structlog.get_logger()
 
@@ -50,6 +55,15 @@ def stop_all_workers() -> None:
             with contextlib.suppress(OSError):
                 process.kill()
         _LIVE_WORKERS.discard(process)
+
+
+def processes_supported() -> bool:
+    """Say whether this platform can start a worker process.
+
+    Returns:
+        False for Python compiled to WebAssembly, which has no processes.
+    """
+    return sys.platform not in ("emscripten", "wasi")
 
 
 @dataclass(frozen=True)
@@ -113,6 +127,8 @@ class IsolatedFunction:
         self._extra_path = extra_path
         self._process: subprocess.Popen[bytes] | None = None
         self._replies: queue.Queue[bytes | None] = queue.Queue()
+        # The loaded function, only where the platform has no processes.
+        self._local: Callable[..., Any] | None = None
 
     def __enter__(self) -> IsolatedFunction:
         """Start the worker and load the code.
@@ -139,6 +155,9 @@ class IsolatedFunction:
         self.close()
         if _stopped:
             raise ValueError("Verification was stopped before this check could run")
+        if not processes_supported():
+            self._start_in_process()
+            return
         sys_path = list(sys.path)
         if self._extra_path and self._extra_path.exists():
             sys_path.insert(0, str(self._extra_path.absolute()))
@@ -176,6 +195,8 @@ class IsolatedFunction:
         Returns:
             What happened. A worker that was killed or died is replaced on the next call.
         """
+        if not processes_supported():
+            return self._call_in_process(kwargs, checks)
         if self._process is None or self._process.poll() is not None:
             try:
                 self.start()
@@ -200,21 +221,50 @@ class IsolatedFunction:
                 kind="unreturnable",
                 message=f"result could not be read back: {type(e).__name__}: {e}",
             )
+        return _outcome(message)
 
-        if message[0] == "raised":
-            return CallOutcome(kind="raised", exception_type=message[1], message=message[2])
-        if message[0] == "returned":
-            return CallOutcome(kind="returned", value=message[1])
-        if message[0] == "checked":
-            return CallOutcome(kind="checked", output_repr=message[1], checks=message[2])
-        return CallOutcome(
-            kind="unreturnable",
-            output_repr=message[1],
-            message=f"result could not be sent back: {message[2]}",
-        )
+    def _start_in_process(self) -> None:
+        """Load the code in this process, where no worker process can be started.
+
+        Raises:
+            ValueError: If the code fails to load.
+        """
+        added = None
+        if self._extra_path and self._extra_path.exists():
+            added = str(self._extra_path.absolute())
+            sys.path.insert(0, added)
+        try:
+            self._local = load_function(self._code, self._function_name)
+        except ValueError:
+            raise
+        except Exception as e:
+            raise ValueError(f"{type(e).__name__}: {e}") from e
+        finally:
+            if added is not None:
+                with contextlib.suppress(ValueError):
+                    sys.path.remove(added)
+
+    def _call_in_process(self, kwargs: dict[str, Any], checks: list[str] | None) -> CallOutcome:
+        """Call the function in this process. No deadline applies.
+
+        Args:
+            kwargs: Arguments for the call.
+            checks: Check expressions to evaluate on the result.
+
+        Returns:
+            What happened.
+        """
+        if self._local is None:
+            try:
+                self.start()
+            except ValueError as e:
+                return CallOutcome(kind="crashed", message=f"code could not be loaded: {e}")
+        assert self._local is not None
+        return _outcome(handle_call(self._local, {"kwargs": kwargs, "checks": checks}))
 
     def close(self) -> None:
         """Stop the worker if it is running."""
+        self._local = None
         process, self._process = self._process, None
         if process is None:
             return
@@ -256,6 +306,28 @@ class IsolatedFunction:
         except queue.Empty:
             return "timeout", None
         return ("ok", frame) if frame is not None else ("exited", None)
+
+
+def _outcome(message: tuple[Any, ...]) -> CallOutcome:
+    """Turn a worker's reply into a CallOutcome.
+
+    Args:
+        message: The reply tuple, as handle_call builds it.
+
+    Returns:
+        The outcome it describes.
+    """
+    if message[0] == "raised":
+        return CallOutcome(kind="raised", exception_type=message[1], message=message[2])
+    if message[0] == "returned":
+        return CallOutcome(kind="returned", value=message[1])
+    if message[0] == "checked":
+        return CallOutcome(kind="checked", output_repr=message[1], checks=message[2])
+    return CallOutcome(
+        kind="unreturnable",
+        output_repr=message[1],
+        message=f"result could not be sent back: {message[2]}",
+    )
 
 
 def _pump_replies(process: subprocess.Popen[bytes], replies: queue.Queue[bytes | None]) -> None:
