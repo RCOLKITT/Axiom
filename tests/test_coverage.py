@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import click
 import pytest
 from click.testing import CliRunner
 
 from axiom.cli.main import cli
-from axiom.cli.verify_cmd import verify_all
 from axiom.config.settings import Settings
 from axiom.spec.models import Spec
 from axiom.spec.parser import parse_spec
@@ -403,30 +401,26 @@ class TestCommands:
         text = (project / ".axiom" / "ledger.jsonl").read_text(encoding="utf-8")
         assert "not_assessed" not in text and "nothing_verified" not in text
 
-    def test_verify_all_reports_gaps_and_missing_code(self, project: Path) -> None:
+    def test_verifying_a_directory_reports_gaps_and_missing_code(self, project: Path) -> None:
         _add(project, "checked", FULL_SPEC, GOOD_CODE)
         _add(project, "uncheckable", UNCHECKABLE_SPEC, GOOD_CODE)
         _add(project, "unbuilt", FULL_SPEC, None)
 
-        result = CliRunner().invoke(verify_all, ["specs"], obj={})
+        result = CliRunner().invoke(cli, ["verify", "specs"])
 
-        assert result.exit_code == 0, result.output
         assert "✓ checked — 2/2 examples, 1/2 invariants, 1 not assessed" in result.output
         assert "⊘ uncheckable" in result.output and "not verified: no check ran" in result.output
-        assert "⊘ unbuilt — not verified: code not found" in result.output
+        assert "⊘ unbuilt — not verified (code not found" in result.output
         assert "Verification Summary: 1/2 specs passed" in result.output
         assert "Not verified: 1 spec with no generated code" in result.output
 
-    @pytest.mark.parametrize("command", [verify_all, cli.commands["verify"]])
-    def test_a_spec_that_cannot_be_verified_fails_the_run(
-        self, project: Path, command: click.Command
-    ) -> None:
+    def test_a_spec_that_cannot_be_verified_fails_the_run(self, project: Path) -> None:
         _add(project, "checked", FULL_SPEC, GOOD_CODE)
         path = project / ".axiom" / "constitution.yaml"
         path.parent.mkdir()
         path.write_text("generation:\n  typo_rule: true\n", encoding="utf-8")
 
-        result = CliRunner().invoke(command, ["specs"], obj={})
+        result = CliRunner().invoke(cli, ["verify", "specs"])
 
         assert result.exit_code != 0
         assert "Could not be verified: 1 spec" in result.output

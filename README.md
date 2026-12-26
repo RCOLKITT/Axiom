@@ -43,7 +43,16 @@ axiom new validate_email
 axiom build specs/validate_email.axiom --verify
 ```
 
-> **Version note:** `axiom-spec` 0.1.0 on PyPI predates the verification ledger, adversarial review, cross-vendor verification, constitution, quality gate, coverage reporting, false-positive decisions and the MCP server. Until a newer release is published, install from GitHub to get them:
+Some features need an optional extra:
+
+```bash
+pip install "axiom-spec[cross-vendor]"   # cross-vendor verification, or an adversarial reviewer from another vendor
+pip install "axiom-spec[fastapi]"        # verifying python:fastapi specs
+pip install "axiom-spec[lsp]"            # the language server
+pip install "axiom-spec[all]"
+```
+
+> **Version note:** this documents 0.2.0. If `pip` installs 0.1.0, the release has not reached PyPI yet; install from GitHub instead:
 >
 > ```bash
 > pip install git+https://github.com/RCOLKITT/Axiom

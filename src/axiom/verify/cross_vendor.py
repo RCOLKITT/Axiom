@@ -24,7 +24,7 @@ import structlog
 from pydantic import BaseModel, ValidationError
 
 from axiom.codegen.prompt_builder import build_spec_description
-from axiom.errors import APIError, AxiomError
+from axiom.errors import APIError, AxiomError, require_extra
 from axiom.spec.models import Example, ExpectedOutput
 from axiom.verify._worker import evaluate_check
 from axiom.verify.adversarial import fits_interface, parsed_reply
@@ -165,7 +165,7 @@ def resolve_provider(model: str) -> str:
     Raises:
         AxiomError: If the provider cannot be determined from the name.
     """
-    import litellm
+    litellm = require_extra("litellm", "cross-vendor", "A model from another vendor")
 
     litellm.suppress_debug_info = True
     try:
@@ -249,7 +249,7 @@ def call_independent_model(
     Raises:
         APIError: If the call fails or returns no text.
     """
-    import litellm
+    litellm = require_extra("litellm", "cross-vendor", "A model from another vendor")
     from litellm.exceptions import BadRequestError
 
     messages = [

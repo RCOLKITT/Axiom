@@ -11,6 +11,7 @@ from typing import Any
 
 import structlog
 
+from axiom.errors import require_extra
 from axiom.spec.models import Example, Spec
 from axiom.verify.models import CheckStatus, ExampleResult
 
@@ -100,6 +101,9 @@ def _load_router(code: str) -> tuple[Any, Any]:
     Raises:
         ValueError: If the router cannot be loaded.
     """
+    # Router code imports fastapi itself, so check before running it
+    require_extra("fastapi", "fastapi", "Verifying a python:fastapi spec")
+
     # Write code to a temporary file
     with tempfile.NamedTemporaryFile(
         mode="w",
