@@ -101,6 +101,9 @@ def _load_router(code: str) -> tuple[Any, Any]:
     Raises:
         ValueError: If the router cannot be loaded.
     """
+    # Router code imports fastapi itself, so check before running it
+    require_extra("fastapi", "fastapi", "Verifying a python:fastapi spec")
+
     # Write code to a temporary file
     with tempfile.NamedTemporaryFile(
         mode="w",
@@ -132,7 +135,6 @@ def _load_router(code: str) -> tuple[Any, Any]:
         router = module.router
 
         # Create a FastAPI app and include the router
-        require_extra("fastapi", "fastapi", "Verifying a python:fastapi spec")
         from fastapi import FastAPI
 
         app = FastAPI()

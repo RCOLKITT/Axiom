@@ -8,14 +8,14 @@ All notable changes to Axiom are listed here. Versions follow [Semantic Versioni
 
 ### Added
 
-- **Verification ledger.** Every verification appends a hash-chained entry to `.axiom/ledger.jsonl`. `axiom ledger show`, `axiom ledger verify`.
+- **Verification ledger.** `axiom verify` and `axiom build --verify` append a hash-chained entry to `.axiom/ledger.jsonl` for each spec. `axiom ledger show`, `axiom ledger verify`. Not recorded: `--sandboxed` runs, `axiom watch`, `axiom quickstart`, and any run with `enable_ledger = false`.
 - **Adversarial review** (`axiom verify --adversarial`). A model proposes inputs it expects to break the code. Each is run; only one that violates an invariant counts.
 - **Cross-vendor verification** (`axiom verify --cross-vendor`). A model from another vendor writes tests from the spec alone. Each is run against the code.
 - **Constitution** (`.axiom/constitution.yaml`, `axiom constitution`). Project-wide rules checked without a model. Code that breaks a safety rule is not run.
 - **Quality gate.** Each finding has a severity; allowances and exemptions decide pass or fail.
 - **Coverage honesty.** Results are PASSED, FAILED or NOT VERIFIED, with a list of what was not assessed. A run where no check executed is not a pass.
 - **False-positive decisions** (`axiom decisions`). Accept a model-written finding with a reason; revoke it later. Kept in `.axiom/decisions.jsonl`.
-- **Spec approval** (`axiom approve`). A pass counts only against the spec version a person approved. A change is shown with the checks it removed or loosened.
+- **Spec approval** (`axiom approve`). With `required = true` under `[approval]` in `axiom.toml`, a pass counts only against the spec version a person approved. A change is shown with the checks it removed or loosened. It is off by default.
 - **Drift detection** (`axiom drift`). Compares specs and code with the ledger: verified, drift, unverified, unimplemented, undocumented, unapproved.
 - **MCP server** (`axiom mcp-server`). The model-free checks as tools for coding agents.
 - **Agent write hook** (`axiom hook`). Refuses a banned write and verifies spec-covered files after an agent writes them.

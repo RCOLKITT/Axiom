@@ -67,7 +67,7 @@ dev = [
 
 [project.scripts]
 axiom = "axiom.cli.main:cli"
-axiom-lsp = "axiom.lsp.server:start_server"
+axiom-lsp = "axiom.cli.lsp_cmd:start_lsp"
 
 [build-system]
 requires = ["hatchling"]

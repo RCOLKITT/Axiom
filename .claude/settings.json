@@ -33,7 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c 'FILE=$(python3 -c \"import json,sys; print(json.load(sys.stdin).get(\\\"tool_input\\\",{}).get(\\\"file_path\\\",\\\"\\\"))\"); if [[ \"$FILE\" == *.py ]]; then uv run ruff format \"$FILE\" 2>/dev/null; uv run ruff check --fix \"$FILE\" 2>/dev/null; fi; exit 0'",
+            "command": "bash -c 'FILE=$(python3 -c \"import json,sys; print(json.load(sys.stdin).get(\\\"tool_input\\\",{}).get(\\\"file_path\\\",\\\"\\\"))\"); if [[ \"$FILE\" == *.py ]]; then uv run ruff format \"$FILE\" 2>/dev/null; uv run ruff check --fix --unfixable F401 \"$FILE\" 2>/dev/null; fi; exit 0'",
             "timeout": 15000
           }
         ]

@@ -177,6 +177,10 @@ class SecurityError(AxiomError):
         super().__init__(f"{location}{message}")
 
 
+class MissingExtraError(AxiomError):
+    """Raised when a feature needs a package from an optional extra that is not installed."""
+
+
 def require_extra(package: str, extra: str, feature: str) -> Any:
     """Import a package that ships in an optional extra.
 
@@ -189,12 +193,12 @@ def require_extra(package: str, extra: str, feature: str) -> Any:
         The imported module. Typed as Any: its attributes are not known here.
 
     Raises:
-        AxiomError: If the package is not installed, with the command that installs it.
+        MissingExtraError: If the package is not installed, with the command that installs it.
     """
     try:
         return importlib.import_module(package)
     except ImportError as error:
-        raise AxiomError(
+        raise MissingExtraError(
             f"{feature} needs the '{package.split('.')[0]}' package, which is not installed. "
             f"Install it with: pip install 'axiom-spec[{extra}]'"
         ) from error

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ValidationError
 
 from axiom.codegen.generator import call_llm
 from axiom.codegen.prompt_builder import build_spec_description
-from axiom.errors import AxiomError
+from axiom.errors import AxiomError, MissingExtraError
 from axiom.verify.isolation import IsolatedFunction
 
 if TYPE_CHECKING:
@@ -196,6 +196,8 @@ def _ask_reviewer(user_prompt: str, model: str, temperature: float, timeout: int
 
     try:
         provider = model_provider(model)
+    except MissingExtraError:
+        raise
     except AxiomError:
         # A bare name is one of the author's models, as it is for generation.
         provider = AUTHOR_PROVIDER

@@ -256,6 +256,9 @@ def _load_function(code: str, function_name: str) -> Any:
 
 def _load_router(code: str) -> tuple[Any, Any]:
     """Load a FastAPI router from code string."""
+    # Router code imports fastapi itself, so check before running it
+    require_extra("fastapi", "fastapi", "Verifying a python:fastapi spec")
+
     with tempfile.NamedTemporaryFile(
         mode="w",
         suffix=".py",
@@ -280,7 +283,6 @@ def _load_router(code: str) -> tuple[Any, Any]:
 
         router = module.router
 
-        require_extra("fastapi", "fastapi", "Verifying a python:fastapi spec")
         from fastapi import FastAPI
 
         app = FastAPI()
