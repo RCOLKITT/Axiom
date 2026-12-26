@@ -14,6 +14,7 @@ from pathlib import Path
 from lsprotocol import types as lsp
 from pygls.lsp.server import LanguageServer
 
+from axiom import __version__
 from axiom.lsp.actions import get_code_actions
 from axiom.lsp.completion import get_completions
 from axiom.lsp.diagnostics import validate_document
@@ -22,7 +23,7 @@ from axiom.lsp.symbols import get_document_symbols
 
 # Server metadata
 SERVER_NAME = "axiom-lsp"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = __version__
 
 
 def create_server() -> LanguageServer:

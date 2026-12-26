@@ -13,6 +13,7 @@ from typing import Any
 
 import structlog
 
+from axiom.errors import require_extra
 from axiom.spec.models import Example, Spec
 from axiom.verify.models import CheckStatus, PerformanceResult
 
@@ -255,6 +256,9 @@ def _load_function(code: str, function_name: str) -> Any:
 
 def _load_router(code: str) -> tuple[Any, Any]:
     """Load a FastAPI router from code string."""
+    # Router code imports fastapi itself, so check before running it
+    require_extra("fastapi", "fastapi", "Verifying a python:fastapi spec")
+
     with tempfile.NamedTemporaryFile(
         mode="w",
         suffix=".py",

@@ -70,7 +70,6 @@
 - The report's outcome counts examples, invariants and performance checks only. A run whose only executed checks came from an adversarial or cross-vendor review prints NOT VERIFIED above the review's results; the ledger does count those
 - A skipped adversarial review or cross-vendor run is printed where it always was, not in the "Not assessed" list
 - `axiom quickstart` output is unchanged
-- The `verify-all` command in `verify_cmd.py` is not registered with the CLI (it never was); `axiom verify <dir>` does the same job
 
 ## Phase 10D Complete ✓ — False-Positive Memory
 
@@ -236,7 +235,21 @@ Spec Kit keeps each feature as Markdown in `specs/<feature>/`: user stories with
 - The Anthropic-hosted path of the adversarial review was not run live in this pass
 - The bugs found in `generated/` are not fixed; those specs stay failed in the ledger until the code is regenerated or the spec is settled
 
-## Next: Release 0.2.0
+## Release 0.2.0 Prepared ✓
+
+**Done:**
+- Version 0.2.0 in one place (`axiom.__version__`); the cache key and the language server read it
+- `CHANGELOG.md`
+- Optional extras: `cross-vendor` (litellm), `fastapi` (fastapi, httpx), `lsp` (pygls, lsprotocol), `all`. A feature whose extra is missing says which one to install
+- `hypothesis` is a runtime dependency: invariant checks need it, and it was only in the dev extra
+- Removed the unregistered `verify-all` command and `docs/axiom-northstar-prd.md`; fixed the formatting hook in `.claude/settings.json`
+
+**Known limits:**
+- `anthropic` stays a core dependency: generation is the main path
+- The cache key includes the version, so code cached by 0.1.0 is generated again
+- Publishing needs a `v0.2.0` tag, a PyPI trusted publisher for this repository and a `release` environment in GitHub
+
+## Next: Website
 
 ---
 

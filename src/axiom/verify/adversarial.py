@@ -20,7 +20,7 @@ from pydantic import BaseModel, ValidationError
 
 from axiom.codegen.generator import call_llm
 from axiom.codegen.prompt_builder import build_spec_description
-from axiom.errors import AxiomError
+from axiom.errors import AxiomError, MissingExtraError
 from axiom.verify.isolation import IsolatedFunction
 
 if TYPE_CHECKING:
@@ -186,6 +186,8 @@ def _ask_reviewer(user_prompt: str, model: str, temperature: float, timeout: int
 
     Raises:
         APIError: If the call fails.
+        AxiomError: If the model needs a missing extra, or names a provider
+            that cannot be resolved.
     """
     # Imported here: cross_vendor imports this module.
     from axiom.verify.cross_vendor import (
@@ -196,7 +198,12 @@ def _ask_reviewer(user_prompt: str, model: str, temperature: float, timeout: int
 
     try:
         provider = model_provider(model)
+    except MissingExtraError:
+        raise
     except AxiomError:
+        if "/" in model:
+            # Written with a provider that could not be resolved: not the author's.
+            raise
         # A bare name is one of the author's models, as it is for generation.
         provider = AUTHOR_PROVIDER
     if provider == AUTHOR_PROVIDER:

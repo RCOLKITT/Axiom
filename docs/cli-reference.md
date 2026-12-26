@@ -280,17 +280,19 @@ axiom infer src/utils/helpers.py --function validate_email
 Create a new spec from template.
 
 ```bash
-axiom new [OPTIONS] NAME
+axiom new [OPTIONS] [TEMPLATE] NAME
 ```
 
 | Argument | Description |
 |----------|-------------|
+| `TEMPLATE` | `function` (default), `fastapi`, `validator` or `transformer` |
 | `NAME` | Name for the new spec |
 
 | Option | Description |
 |--------|-------------|
-| `--target TARGET` | Target type (default: python:function) |
-| `--output DIR` | Output directory |
+| `-d, --description TEXT` | Description for the spec |
+| `-o, --output-dir DIR` | Output directory (default: `specs/`) |
+| `-f, --force` | Overwrite an existing file |
 
 **Examples:**
 
@@ -299,7 +301,7 @@ axiom new [OPTIONS] NAME
 axiom new validate_password
 
 # Create FastAPI endpoint spec
-axiom new create_user --target python:fastapi
+axiom new fastapi create_user
 ```
 
 ### `axiom infer-all`

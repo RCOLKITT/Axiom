@@ -67,6 +67,7 @@ intent: |
 interface:
   method: POST
   path: "/api/{name}"
+  function_name: {name}
   request_body:
     type: dict
     description: "TODO: Describe request body"
@@ -213,8 +214,8 @@ def _to_snake_case(name: str) -> str:
 
 
 @click.command()
-@click.argument("template", type=click.Choice(list(TEMPLATES.keys())))
-@click.argument("name")
+@click.argument("template_or_name", metavar="[TEMPLATE] NAME")
+@click.argument("name", required=False, metavar="")
 @click.option("--description", "-d", default="", help="Description for the spec")
 @click.option(
     "--output-dir",
@@ -224,7 +225,9 @@ def _to_snake_case(name: str) -> str:
     help="Output directory (default: specs/)",
 )
 @click.option("--force", "-f", is_flag=True, help="Overwrite existing file")
-def new(template: str, name: str, description: str, output_dir: str, force: bool) -> None:
+def new(
+    template_or_name: str, name: str | None, description: str, output_dir: str, force: bool
+) -> None:
     """Create a new spec file from a template.
 
     \b
@@ -236,11 +239,20 @@ def new(template: str, name: str, description: str, output_dir: str, force: bool
 
     \b
     Examples:
-      axiom new function validate_phone
+      axiom new validate_phone
       axiom new fastapi create_user
       axiom new validator is_valid_url -d "Validates URL format"
       axiom new transformer slugify -o specs/utils/
     """
+    if name is None:
+        template, name = "function", template_or_name
+    elif template_or_name in TEMPLATES:
+        template = template_or_name
+    else:
+        raise click.ClickException(
+            f"Unknown template '{template_or_name}'. Choose one of: {', '.join(TEMPLATES)}."
+        )
+
     # Normalize name
     spec_name = _to_snake_case(name)
 
