@@ -288,7 +288,16 @@ class IsolatedFunction:
         extra = None
         if self._extra_path and self._extra_path.exists():
             extra = str(self._extra_path.absolute())
-        displaced = {name: sys.modules[name] for name in self._own_modules if name in sys.modules}
+        # Set aside what this process holds under a name the code's own files use,
+        # so the code imports its file and not a module loaded here for something else.
+        shadowed = _importable_names(self._extra_path) if extra is not None else set()
+        displaced = {
+            name: module
+            for name, module in list(sys.modules.items())
+            if name in self._own_modules or name.partition(".")[0] in shadowed
+        }
+        for name in displaced:
+            del sys.modules[name]
         sys.modules.update(self._own_modules)
         if extra is not None:
             sys.path.insert(0, extra)
@@ -349,6 +358,28 @@ class IsolatedFunction:
         except queue.Empty:
             return "timeout", None
         return ("ok", frame) if frame is not None else ("exited", None)
+
+
+def _importable_names(directory: Path | None) -> set[str]:
+    """List the top-level module names a directory provides.
+
+    Args:
+        directory: A directory put on the import path for generated code.
+
+    Returns:
+        The name of each Python file and each package directly inside it.
+    """
+    if directory is None:
+        return set()
+    names: set[str] = set()
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return names
+    for entry in entries:
+        if entry.suffix == ".py" or (entry.is_dir() and (entry / "__init__.py").exists()):
+            names.add(entry.stem)
+    return names
 
 
 def _belongs_to(module: ModuleType, name: str, extra: str | None) -> bool:

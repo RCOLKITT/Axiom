@@ -333,3 +333,21 @@ class TestWithoutProcesses:
         assert "shared_helper_mod" not in sys.modules
         assert "_axiom_generated_code" not in sys.modules
         assert str(tmp_path / "a") not in sys.path and str(tmp_path / "b") not in sys.path
+
+    def test_a_host_module_of_the_same_name_is_not_used(self, tmp_path: Path) -> None:
+        import sys
+        import types
+
+        host = types.ModuleType("host_clash_mod")
+        host.VALUE = 99  # type: ignore[attr-defined]
+        sys.modules["host_clash_mod"] = host
+        (tmp_path / "host_clash_mod.py").write_text("VALUE = 5\n")
+        code = "import host_clash_mod\n\ndef f() -> int:\n    return host_clash_mod.VALUE\n"
+
+        try:
+            with IsolatedFunction(code, "f", extra_path=tmp_path) as function:
+                assert function.call({}).value == 5
+                assert sys.modules["host_clash_mod"] is host
+            assert sys.modules["host_clash_mod"] is host
+        finally:
+            del sys.modules["host_clash_mod"]
