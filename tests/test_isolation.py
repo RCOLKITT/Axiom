@@ -292,3 +292,44 @@ class TestWithoutProcesses:
         result = verify_spec(spec, code, Settings())
 
         assert result.success, result
+
+    def test_code_that_exits_on_import_is_a_load_failure(self) -> None:
+        with pytest.raises(ValueError, match="SystemExit"):
+            IsolatedFunction("raise SystemExit('bad module')\n", "f").start()
+
+    def test_caller_arguments_are_not_mutated(self) -> None:
+        code = "def drain(items: list[int]) -> int:\n    items.clear()\n    return 1\n"
+        items = [1, 2, 3]
+
+        with IsolatedFunction(code, "drain") as function:
+            outcome = function.call({"items": items})
+
+        assert outcome.value == 1
+        assert items == [1, 2, 3]
+
+    def test_a_dependency_imported_inside_the_function_is_found(self, tmp_path: Path) -> None:
+        (tmp_path / "late_helper_mod.py").write_text("VALUE = 7\n")
+        code = "def f() -> int:\n    import late_helper_mod\n    return late_helper_mod.VALUE\n"
+
+        with IsolatedFunction(code, "f", extra_path=tmp_path) as function:
+            assert function.call({}).value == 7
+
+    def test_dependencies_with_the_same_name_do_not_cross(self, tmp_path: Path) -> None:
+        import sys
+
+        code = "import shared_helper_mod\n\ndef f() -> int:\n    return shared_helper_mod.VALUE\n"
+        for name, value in (("a", 1), ("b", 2)):
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "shared_helper_mod.py").write_text(f"VALUE = {value}\n")
+
+        with IsolatedFunction(code, "f", extra_path=tmp_path / "a") as first:
+            assert first.call({}).value == 1
+            with IsolatedFunction(code, "f", extra_path=tmp_path / "b") as second:
+                assert second.call({}).value == 2
+                assert first.call({}).value == 1
+        with IsolatedFunction(code, "f", extra_path=tmp_path / "b") as later:
+            assert later.call({}).value == 2
+
+        assert "shared_helper_mod" not in sys.modules
+        assert "_axiom_generated_code" not in sys.modules
+        assert str(tmp_path / "a") not in sys.path and str(tmp_path / "b") not in sys.path

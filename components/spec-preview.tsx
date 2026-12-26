@@ -100,15 +100,15 @@ export function SpecPreview() {
 
           <div className="overflow-hidden rounded-lg border border-border bg-card shadow-2xl">
             <div
-              role="tablist"
+              role="group"
               aria-label="Example files"
               className="flex items-center gap-1 overflow-x-auto border-b border-border bg-secondary/50 px-4"
             >
               {tabs.map((tab) => (
                 <button
                   key={tab.id}
-                  role="tab"
-                  aria-selected={activeTab === tab.id}
+                  type="button"
+                  aria-pressed={activeTab === tab.id}
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
                     "relative whitespace-nowrap px-4 py-3 text-sm font-medium transition-colors",
@@ -130,7 +130,7 @@ export function SpecPreview() {
               ))}
             </div>
 
-            <div className="overflow-auto" role="tabpanel">
+            <div className="overflow-auto" aria-live="polite">
               <pre className="p-6 text-sm leading-relaxed">
                 <code className="font-mono text-muted-foreground">{content[activeTab]}</code>
               </pre>

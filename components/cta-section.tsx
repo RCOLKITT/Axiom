@@ -6,9 +6,12 @@ const REPO = "https://github.com/RCOLKITT/Axiom"
 const steps = `pip install axiom-spec
 
 axiom init
-axiom infer src/pricing.py        # draft a spec from code you have
-axiom verify specs/               # run every check, record the result
-axiom drift                       # what changed since it was verified`
+
+# draft a spec for each function in a file you already have
+axiom infer src/pricing.py
+
+# check that file against one of the drafted specs, and record the result
+axiom verify specs/apply_discount.axiom --code src/pricing.py`
 
 export function CTASection() {
   return (

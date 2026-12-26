@@ -164,9 +164,9 @@ def infer(
         click.echo("")
         click.echo("Next steps:")
         click.echo(f"  1. Review and edit the generated specs in {output_path}/")
-        click.echo("  2. axiom lint specs/                # Check for issues")
-        click.echo("  3. axiom build specs/               # Generate new code")
-        click.echo("  4. Compare generated code with original implementation")
+        click.echo(f"  2. axiom lint {output_path}/")
+        click.echo("  3. Check the code you have against a spec:")
+        click.echo(f"       axiom verify {output_path}/<name>.axiom --code {source_path}")
     else:
         click.echo("─" * 50)
         click.echo(f"Dry run complete: would write {len(functions)} spec(s)")

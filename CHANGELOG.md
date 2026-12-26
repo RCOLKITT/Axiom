@@ -2,6 +2,17 @@
 
 All notable changes to Axiom are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Axiom runs where the platform has no processes, such as Python compiled to WebAssembly in a browser. Generated code is then loaded and called in the same process. No deadline applies in that mode; the host has to supply one.
+
+### Fixed
+
+- `axiom infer` added placeholder examples beside the ones it read from doctests, so a correct function failed its first verification. A placeholder is now added only when the code gave no example.
+- `axiom infer` now says how to verify the existing code against a drafted spec.
+
 ## 0.2.0 — 2026-12-26
 
 0.1.0 generated code from a spec and checked it against examples and invariants. 0.2.0 is about whether that check can be trusted, and about using Axiom on code an agent or a person already wrote.

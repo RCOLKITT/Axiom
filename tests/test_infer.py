@@ -289,6 +289,31 @@ class TestGenerateSpecFromFunction:
         assert "def test():" in spec_with.content
 
 
+class TestPlaceholderExamples:
+    """A placeholder example fails by design, so it must not sit beside real ones."""
+
+    def test_doctest_examples_get_no_placeholder(self, tmp_path: Path) -> None:
+        source = tmp_path / "pricing.py"
+        source.write_text(
+            "def double(value: int) -> int:\n"
+            '    """Double a number.\n\n    >>> double(2)\n    4\n    """\n'
+            "    return value * 2\n"
+        )
+
+        spec = generate_spec_from_function(analyze_python_file(source)[0])
+
+        assert "doctest_example_1" in spec.content
+        assert "TODO: Replace with expected output" not in spec.content
+
+    def test_a_function_without_examples_gets_one_placeholder(self, tmp_path: Path) -> None:
+        source = tmp_path / "pricing.py"
+        source.write_text("def double(value: int) -> int:\n    return value * 2\n")
+
+        spec = generate_spec_from_function(analyze_python_file(source)[0])
+
+        assert spec.content.count("TODO: Replace with expected output") == 1
+
+
 class TestInferredSpec:
     """Tests for InferredSpec dataclass."""
 

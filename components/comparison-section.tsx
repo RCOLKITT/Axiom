@@ -2,7 +2,7 @@ const places = [
   {
     where: "Inside a coding agent",
     how: "The agent calls Axiom's checks as tools while it works, and a hook verifies spec-covered files as it writes them.",
-    command: "axiom mcp-server  ·  axiom hook",
+    command: "axiom mcp-server  ·  axiom hook install",
   },
   {
     where: "In CI",
@@ -12,7 +12,7 @@ const places = [
   {
     where: "On code you already have",
     how: "Draft a spec from each function's signature, docstring and doctests. Nothing is executed and no model is called.",
-    command: "axiom infer src/module.py",
+    command: "axiom infer src/module.py  ·  axiom verify SPEC --code src/module.py",
   },
   {
     where: "In a Spec Kit project",

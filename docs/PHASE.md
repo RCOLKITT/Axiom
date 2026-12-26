@@ -254,10 +254,14 @@ Spec Kit keeps each feature as Markdown in `specs/<feature>/`: user stories with
 **Done:**
 - Axiom runs where the platform has no processes (Python compiled to WebAssembly). `IsolatedFunction` then loads and calls the code in the same process. Checked in a headless browser with Pyodide 0.28: the wheel installs, and `suggest_spec`, `score`, `verify_function` and `check_invariant` from `axiom.mcp.tools` run, including Hypothesis invariants
 
+- In that mode each load and call gets its own import path and dependency modules, and the function gets a copy of its arguments, as with a worker process
+- The landing page's content matches the released tool
+- `axiom infer` no longer adds placeholder examples beside real ones, and its next steps say how to check the existing code
+
 **Known limits:**
 - In that mode Axiom applies no deadline to a call. The host must: the site runs it in a Web Worker and terminates the worker
 - `axiom.cli` does not import there (`anthropic` is not installed); the site calls `axiom.mcp.tools` directly
-- A drafted spec carries a placeholder example (`TODO: Replace with expected output`) that fails until it is edited or removed
+- A spec drafted from a function with no doctest carries one placeholder example (`TODO: Replace with expected output`) that fails until it is edited. A function with doctests gets none
 
 ---
 

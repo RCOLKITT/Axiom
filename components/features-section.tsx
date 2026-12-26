@@ -5,7 +5,7 @@ const features = [
     icon: FileCheck,
     title: "Examples and invariants",
     description:
-      "Every example in the spec is run. Every invariant is tested with generated inputs, and a failure comes back as the smallest input that breaks it.",
+      "Every example in the spec is run. Every invariant that has a check is tested with generated inputs, and a failure comes back as a small input that breaks it. One without a check is reported as not assessed.",
   },
   {
     icon: Swords,
@@ -49,8 +49,8 @@ export function FeaturesSection() {
           </p>
           <h2 className="text-3xl font-bold md:text-4xl">Verification in layers</h2>
           <p className="mx-auto mt-4 max-w-2xl text-muted-foreground">
-            The first three run on your machine with no model and no API key. The model-backed
-            checks are optional.
+            Everything except the second-model review runs on your machine with no model and no
+            API key. The second-model review is optional.
           </p>
         </div>
 

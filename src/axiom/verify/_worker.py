@@ -21,6 +21,8 @@ from typing import IO, Any
 
 _HEADER = struct.Struct(">Q")
 
+GENERATED_MODULE_NAME = "_axiom_generated_code"
+
 SAFE_BUILTINS: dict[str, Any] = {
     "all": all,
     "any": any,
@@ -112,11 +114,11 @@ def load_function(code: str, function_name: str) -> Callable[..., Any]:
         handle.write(code)
         path = handle.name
     try:
-        module_spec = importlib.util.spec_from_file_location("_axiom_generated_code", path)
+        module_spec = importlib.util.spec_from_file_location(GENERATED_MODULE_NAME, path)
         if module_spec is None or module_spec.loader is None:
             raise ValueError(f"Could not load module from {path}")
         module = importlib.util.module_from_spec(module_spec)
-        sys.modules["_axiom_generated_code"] = module
+        sys.modules[GENERATED_MODULE_NAME] = module
         module_spec.loader.exec_module(module)
     finally:
         os.unlink(path)

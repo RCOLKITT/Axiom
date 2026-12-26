@@ -15,19 +15,27 @@ must supply one, for example by running Axiom in a Web Worker it can terminate.
 from __future__ import annotations
 
 import contextlib
+import copy
 import pickle
 import queue
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Literal
 
 import structlog
 
-from axiom.verify._worker import handle_call, load_function, read_frame, write_frame
+from axiom.verify._worker import (
+    GENERATED_MODULE_NAME,
+    handle_call,
+    load_function,
+    read_frame,
+    write_frame,
+)
 
 logger = structlog.get_logger()
 
@@ -129,6 +137,8 @@ class IsolatedFunction:
         self._replies: queue.Queue[bytes | None] = queue.Queue()
         # The loaded function, only where the platform has no processes.
         self._local: Callable[..., Any] | None = None
+        # Modules that code imported from extra_path, kept out of sys.modules between calls.
+        self._own_modules: dict[str, ModuleType] = {}
 
     def __enter__(self) -> IsolatedFunction:
         """Start the worker and load the code.
@@ -229,26 +239,22 @@ class IsolatedFunction:
         Raises:
             ValueError: If the code fails to load.
         """
-        added = None
-        if self._extra_path and self._extra_path.exists():
-            added = str(self._extra_path.absolute())
-            sys.path.insert(0, added)
+        self._own_modules = {}
         try:
-            self._local = load_function(self._code, self._function_name)
-        except ValueError:
+            with self._in_process_imports():
+                self._local = load_function(self._code, self._function_name)
+        except (ValueError, KeyboardInterrupt):
             raise
-        except Exception as e:
+        except BaseException as e:
+            # As the worker does: code that exits or raises on import did not load.
             raise ValueError(f"{type(e).__name__}: {e}") from e
-        finally:
-            if added is not None:
-                with contextlib.suppress(ValueError):
-                    sys.path.remove(added)
 
     def _call_in_process(self, kwargs: dict[str, Any], checks: list[str] | None) -> CallOutcome:
         """Call the function in this process. No deadline applies.
 
         Args:
-            kwargs: Arguments for the call.
+            kwargs: Arguments for the call. The function gets a copy, as it
+                does when they are sent to a worker.
             checks: Check expressions to evaluate on the result.
 
         Returns:
@@ -260,11 +266,48 @@ class IsolatedFunction:
             except ValueError as e:
                 return CallOutcome(kind="crashed", message=f"code could not be loaded: {e}")
         assert self._local is not None
-        return _outcome(handle_call(self._local, {"kwargs": kwargs, "checks": checks}))
+        try:
+            own_kwargs = copy.deepcopy(kwargs)
+        except Exception as e:
+            return CallOutcome(
+                kind="crashed", message=f"arguments could not be copied: {type(e).__name__}: {e}"
+            )
+        with self._in_process_imports():
+            reply = handle_call(self._local, {"kwargs": own_kwargs, "checks": checks})
+        return _outcome(reply)
+
+    @contextlib.contextmanager
+    def _in_process_imports(self) -> Iterator[None]:
+        """Give the code its own import path and dependency modules while it runs.
+
+        A worker process has both to itself. Here they are put in place for the
+        length of one load or call and taken away again, so that a dependency
+        loaded for this function is not seen by another one with a module of the
+        same name, and nothing is left behind in this process.
+        """
+        extra = None
+        if self._extra_path and self._extra_path.exists():
+            extra = str(self._extra_path.absolute())
+        displaced = {name: sys.modules[name] for name in self._own_modules if name in sys.modules}
+        sys.modules.update(self._own_modules)
+        if extra is not None:
+            sys.path.insert(0, extra)
+        try:
+            yield
+        finally:
+            if extra is not None:
+                with contextlib.suppress(ValueError):
+                    sys.path.remove(extra)
+            for name, module in list(sys.modules.items()):
+                if name in self._own_modules or _belongs_to(module, name, extra):
+                    self._own_modules[name] = module
+                    del sys.modules[name]
+            sys.modules.update(displaced)
 
     def close(self) -> None:
         """Stop the worker if it is running."""
         self._local = None
+        self._own_modules = {}
         process, self._process = self._process, None
         if process is None:
             return
@@ -306,6 +349,25 @@ class IsolatedFunction:
         except queue.Empty:
             return "timeout", None
         return ("ok", frame) if frame is not None else ("exited", None)
+
+
+def _belongs_to(module: ModuleType, name: str, extra: str | None) -> bool:
+    """Say whether a module was loaded for generated code and not for this process.
+
+    Args:
+        module: A module in sys.modules.
+        name: Its name there.
+        extra: The directory added to the import path for the code, if any.
+
+    Returns:
+        True for the generated module itself and for a module whose file is under extra.
+    """
+    if name == GENERATED_MODULE_NAME:
+        return True
+    origin = getattr(module, "__file__", None)
+    if extra is None or not isinstance(origin, str):
+        return False
+    return Path(origin).absolute().is_relative_to(extra)
 
 
 def _outcome(message: tuple[Any, ...]) -> CallOutcome:

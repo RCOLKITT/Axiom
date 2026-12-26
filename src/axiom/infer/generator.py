@@ -222,8 +222,9 @@ def _build_examples(
             }
         )
 
-    # If we have fewer than 3 examples, add placeholders
-    while len(examples) < 3:
+    # A spec needs an example. Add a placeholder only when the code gave none:
+    # a placeholder beside real examples makes a correct function fail.
+    while not examples:
         idx = len(examples) + 1
         example = {
             "name": f"example_{idx}",
