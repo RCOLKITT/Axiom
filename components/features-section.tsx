@@ -5,7 +5,7 @@ const features = [
     icon: FileCheck,
     title: "Examples and invariants",
     description:
-      "Every example in the spec is run. Every invariant that has a check is tested with generated inputs, and a failure comes back as a small input that breaks it. One without a check is reported as not assessed.",
+      "Every example in the spec is run. For a function, each invariant that has a check is tested with generated inputs, and a failure comes back as a small input that breaks it. An invariant Axiom could not test, such as one without a check or one on an HTTP endpoint, is reported as not assessed.",
   },
   {
     icon: Swords,
