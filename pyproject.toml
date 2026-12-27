@@ -76,6 +76,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/axiom"]
 
+[tool.hatch.build.targets.sdist]
+# The site's demo packages are built from this source; keep them out of it.
+exclude = ["/public/axiom-demo/pkg"]
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100

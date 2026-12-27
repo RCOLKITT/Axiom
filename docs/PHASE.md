@@ -258,6 +258,8 @@ Spec Kit keeps each feature as Markdown in `specs/<feature>/`: user stories with
 - The landing page's content matches the released tool
 - `axiom infer` no longer adds placeholder examples beside real ones, and its next steps say how to check the existing code
 
+- Live demo on the landing page (`components/live-demo.tsx`): Axiom runs under Pyodide in a Web Worker (`public/axiom-demo/`), verifies the visitor's spec and code, and drafts a spec from code. The page ends a run after 30 seconds. Its packages are in `public/axiom-demo/pkg/`; rebuild them with `scripts/build-demo-packages.sh` after a change to `src/axiom/` the demo should pick up
+
 **Known limits:**
 - In that mode Axiom applies no deadline to a call. The host must: the site runs it in a Web Worker and terminates the worker
 - `axiom.cli` does not import there (`anthropic` is not installed); the site calls `axiom.mcp.tools` directly
