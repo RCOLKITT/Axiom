@@ -246,3 +246,108 @@ class TestAdversarialWithHangingCode:
 
         assert "incomplete" not in path.read_text(encoding="utf-8")
         assert verify_chain(path).valid is True
+
+
+class TestWithoutProcesses:
+    """Where no worker process can start, as in a browser, the code runs in this process."""
+
+    @pytest.fixture(autouse=True)
+    def no_processes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import subprocess
+
+        from axiom.verify import isolation
+
+        def refuse(*_: object, **__: object) -> None:
+            raise OSError("this platform does not support processes")
+
+        monkeypatch.setattr(isolation, "processes_supported", lambda: False)
+        monkeypatch.setattr(subprocess, "Popen", refuse)
+
+    def test_returns_values_reports_exceptions_and_evaluates_checks(self) -> None:
+        code = "def halve(value: int) -> int:\n    return 10 // value\n"
+
+        with IsolatedFunction(code, "halve") as function:
+            returned = function.call({"value": 5})
+            raised = function.call({"value": 0})
+            checked = function.call({"value": 2}, checks=["output == 5", "output > 9"])
+
+        assert (returned.kind, returned.value) == ("returned", 2)
+        assert (raised.kind, raised.exception_type) == ("raised", "ZeroDivisionError")
+        assert (checked.kind, checked.output_repr, checked.checks) == (
+            "checked",
+            "5",
+            [True, False],
+        )
+
+    def test_code_that_does_not_load_is_reported(self) -> None:
+        with pytest.raises(ValueError, match="not found"):
+            IsolatedFunction("x = 1\n", "missing").start()
+        with pytest.raises(ValueError, match="SyntaxError"):
+            IsolatedFunction("def broken(:\n", "broken").start()
+
+    def test_a_spec_is_verified_end_to_end(self) -> None:
+        spec = parse_spec(SPEC_TEXT, "halve.axiom")
+        code = "def halve(value: int) -> int:\n    return value // 2\n"
+
+        result = verify_spec(spec, code, Settings())
+
+        assert result.success, result
+
+    def test_code_that_exits_on_import_is_a_load_failure(self) -> None:
+        with pytest.raises(ValueError, match="SystemExit"):
+            IsolatedFunction("raise SystemExit('bad module')\n", "f").start()
+
+    def test_caller_arguments_are_not_mutated(self) -> None:
+        code = "def drain(items: list[int]) -> int:\n    items.clear()\n    return 1\n"
+        items = [1, 2, 3]
+
+        with IsolatedFunction(code, "drain") as function:
+            outcome = function.call({"items": items})
+
+        assert outcome.value == 1
+        assert items == [1, 2, 3]
+
+    def test_a_dependency_imported_inside_the_function_is_found(self, tmp_path: Path) -> None:
+        (tmp_path / "late_helper_mod.py").write_text("VALUE = 7\n")
+        code = "def f() -> int:\n    import late_helper_mod\n    return late_helper_mod.VALUE\n"
+
+        with IsolatedFunction(code, "f", extra_path=tmp_path) as function:
+            assert function.call({}).value == 7
+
+    def test_dependencies_with_the_same_name_do_not_cross(self, tmp_path: Path) -> None:
+        import sys
+
+        code = "import shared_helper_mod\n\ndef f() -> int:\n    return shared_helper_mod.VALUE\n"
+        for name, value in (("a", 1), ("b", 2)):
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "shared_helper_mod.py").write_text(f"VALUE = {value}\n")
+
+        with IsolatedFunction(code, "f", extra_path=tmp_path / "a") as first:
+            assert first.call({}).value == 1
+            with IsolatedFunction(code, "f", extra_path=tmp_path / "b") as second:
+                assert second.call({}).value == 2
+                assert first.call({}).value == 1
+        with IsolatedFunction(code, "f", extra_path=tmp_path / "b") as later:
+            assert later.call({}).value == 2
+
+        assert "shared_helper_mod" not in sys.modules
+        assert "_axiom_generated_code" not in sys.modules
+        assert str(tmp_path / "a") not in sys.path and str(tmp_path / "b") not in sys.path
+
+    def test_a_host_module_of_the_same_name_is_not_used(self, tmp_path: Path) -> None:
+        import sys
+        import types
+
+        host = types.ModuleType("host_clash_mod")
+        host.VALUE = 99  # type: ignore[attr-defined]
+        sys.modules["host_clash_mod"] = host
+        (tmp_path / "host_clash_mod.py").write_text("VALUE = 5\n")
+        code = "import host_clash_mod\n\ndef f() -> int:\n    return host_clash_mod.VALUE\n"
+
+        try:
+            with IsolatedFunction(code, "f", extra_path=tmp_path) as function:
+                assert function.call({}).value == 5
+                assert sys.modules["host_clash_mod"] is host
+            assert sys.modules["host_clash_mod"] is host
+        finally:
+            del sys.modules["host_clash_mod"]

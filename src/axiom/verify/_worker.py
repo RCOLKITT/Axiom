@@ -21,6 +21,8 @@ from typing import IO, Any
 
 _HEADER = struct.Struct(">Q")
 
+GENERATED_MODULE_NAME = "_axiom_generated_code"
+
 SAFE_BUILTINS: dict[str, Any] = {
     "all": all,
     "any": any,
@@ -93,7 +95,7 @@ def read_frame(stream: IO[bytes]) -> bytes | None:
     return body if len(body) == length else None
 
 
-def _load(code: str, function_name: str) -> Callable[..., Any]:
+def load_function(code: str, function_name: str) -> Callable[..., Any]:
     """Import generated code from a temporary file and return its function.
 
     Args:
@@ -112,11 +114,11 @@ def _load(code: str, function_name: str) -> Callable[..., Any]:
         handle.write(code)
         path = handle.name
     try:
-        module_spec = importlib.util.spec_from_file_location("_axiom_generated_code", path)
+        module_spec = importlib.util.spec_from_file_location(GENERATED_MODULE_NAME, path)
         if module_spec is None or module_spec.loader is None:
             raise ValueError(f"Could not load module from {path}")
         module = importlib.util.module_from_spec(module_spec)
-        sys.modules["_axiom_generated_code"] = module
+        sys.modules[GENERATED_MODULE_NAME] = module
         module_spec.loader.exec_module(module)
     finally:
         os.unlink(path)
@@ -128,7 +130,7 @@ def _load(code: str, function_name: str) -> Callable[..., Any]:
     return func
 
 
-def _handle(func: Callable[..., Any], request: dict[str, Any]) -> tuple[Any, ...]:
+def handle_call(func: Callable[..., Any], request: dict[str, Any]) -> tuple[Any, ...]:
     """Run one call and describe what happened.
 
     Args:
@@ -177,7 +179,7 @@ def main() -> None:
     sys.path[:] = init["sys_path"]
 
     try:
-        func = _load(init["code"], init["function_name"])
+        func = load_function(init["code"], init["function_name"])
     except KeyboardInterrupt:
         raise
     except BaseException as e:
@@ -186,7 +188,7 @@ def main() -> None:
     write_frame(replies, pickle.dumps(("ready",)))
 
     while (frame := read_frame(requests)) is not None:
-        reply = _handle(func, pickle.loads(frame))
+        reply = handle_call(func, pickle.loads(frame))
         try:
             payload = pickle.dumps(reply)
         except Exception as e:

@@ -6,11 +6,13 @@ import { Github, Menu, X } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
 
+const REPO = "https://github.com/RCOLKITT/Axiom"
+
 const navLinks = [
-  { label: "Features", href: "#features" },
   { label: "How It Works", href: "#how-it-works" },
-  { label: "Docs", href: "#" },
-  { label: "Pricing", href: "#" },
+  { label: "What It Checks", href: "#checks" },
+  { label: "Where It Runs", href: "#where" },
+  { label: "Docs", href: `${REPO}/blob/main/docs/getting-started.md` },
 ]
 
 export function SiteHeader() {
@@ -40,19 +42,24 @@ export function SiteHeader() {
         {/* Desktop CTA */}
         <div className="hidden items-center gap-4 md:flex">
           <a
-            href="https://github.com"
+            href={REPO}
+            aria-label="Axiom on GitHub"
             target="_blank"
             rel="noopener noreferrer"
             className="text-muted-foreground transition-colors hover:text-foreground"
           >
             <Github className="h-5 w-5" />
           </a>
-          <Button size="sm">Get Access</Button>
+          <Button size="sm" asChild>
+            <a href="#install">Get started</a>
+          </Button>
         </div>
 
         {/* Mobile menu button */}
         <button
           className="md:hidden"
+          aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileMenuOpen}
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
         >
           {mobileMenuOpen ? (
@@ -83,15 +90,18 @@ export function SiteHeader() {
           ))}
           <div className="flex items-center gap-4 pt-4">
             <a
-              href="https://github.com"
+              href={REPO}
+            aria-label="Axiom on GitHub"
               target="_blank"
               rel="noopener noreferrer"
               className="text-muted-foreground transition-colors hover:text-foreground"
             >
               <Github className="h-5 w-5" />
             </a>
-            <Button size="sm" className="flex-1">
-              Get Access
+            <Button size="sm" className="flex-1" asChild>
+              <a href="#install" onClick={() => setMobileMenuOpen(false)}>
+                Get started
+              </a>
             </Button>
           </div>
         </nav>

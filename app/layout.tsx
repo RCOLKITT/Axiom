@@ -7,9 +7,8 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'Axiom — Specs as Source',
-  description: 'A development platform where humans write executable specifications and machines generate, verify, and maintain the code. Code is a compiled artifact. Specifications are the source code.',
-  generator: 'v0.app',
+  title: 'Axiom — The spec is the source of truth',
+  description: 'Axiom checks AI-written code against executable specs. It runs the examples, tests the invariants, lets a second model attack, and records every result. Open source.',
   icons: {
     icon: [
       {
