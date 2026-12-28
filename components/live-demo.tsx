@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Loader2, Play, RotateCcw, Wand2 } from "lucide-react"
+import { Loader2, Play, RotateCcw, Square, Wand2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -63,6 +63,7 @@ const FIXED = `def clamp(value: float, min_val: float, max_val: float) -> float:
 `
 
 const DEADLINE_MS = 30_000
+const LOAD_DEADLINE_MS = 120_000
 
 type Failure = { name: string; message?: string | null; expected: string; actual: string }
 type Invariant = { description: string; check?: string; counterexample?: unknown; message?: string }
@@ -80,6 +81,18 @@ type Report = {
 type Draft = { specs: { name: string; content: string; warnings: string[] }[] }
 type Engine = "idle" | "loading" | "ready" | "failed"
 type Reply = { ok: boolean; result?: unknown; error?: string; ms: number }
+type Ended = "stopped" | "slow-load" | "deadline" | "load-failed"
+
+// The bridge sends a number JavaScript cannot hold exactly as text; show it without quotes.
+function show(value: unknown): string {
+  if (typeof value === "string" && /^(-?\d{16,}|nan|-?inf)$/.test(value)) return value
+  if (Array.isArray(value)) return `[${value.map(show).join(", ")}]`
+  if (value && typeof value === "object") {
+    const fields = Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${show(item)}`)
+    return `{${fields.join(", ")}}`
+  }
+  return JSON.stringify(value) ?? "undefined"
+}
 
 export function LiveDemo() {
   const [spec, setSpec] = useState(SPEC)
@@ -91,11 +104,15 @@ export function LiveDemo() {
   const [report, setReport] = useState<Report | null>(null)
   const [took, setTook] = useState(0)
   const [problem, setProblem] = useState("")
+  const [note, setNote] = useState("")
 
   const worker = useRef<Worker | null>(null)
   const ready = useRef<Promise<void> | null>(null)
   const waiting = useRef(new Map<number, (reply: Reply) => void>())
   const nextId = useRef(1)
+  // Counts changes to the spec or the code. A reply is shown only if it has not moved.
+  const revision = useRef(0)
+  const abort = useRef<(() => void) | null>(null)
 
   const stop = useCallback(() => {
     worker.current?.terminate()
@@ -144,39 +161,56 @@ export function LiveDemo() {
 
   const call = useCallback(
     async (operation: string, payload: Record<string, string>): Promise<Reply | null> => {
+      const asked = revision.current
       setBusy(true)
       setProblem("")
-      try {
-        await load()
-        const id = nextId.current++
-        const reply = await new Promise<Reply | null>((resolve) => {
-          const timer = setTimeout(() => {
-            stop()
-            setEngine("idle")
-            resolve(null)
-          }, DEADLINE_MS)
-          waiting.current.set(id, (answer) => {
-            clearTimeout(timer)
-            resolve(answer)
-          })
-          worker.current?.postMessage({ id, operation, payload })
-        })
-        if (reply === null) {
+      const timers: ReturnType<typeof setTimeout>[] = []
+      const outcome = await new Promise<Reply | Ended>((resolve) => {
+        abort.current = () => resolve("stopped")
+        timers.push(setTimeout(() => resolve("slow-load"), LOAD_DEADLINE_MS))
+        load().then(
+          () => {
+            const id = nextId.current++
+            timers.push(setTimeout(() => resolve("deadline"), DEADLINE_MS))
+            waiting.current.set(id, resolve)
+            worker.current?.postMessage({ id, operation, payload })
+          },
+          () => resolve("load-failed"),
+        )
+      })
+      timers.forEach(clearTimeout)
+      abort.current = null
+      setBusy(false)
+      if (typeof outcome === "string") {
+        if (outcome === "load-failed") return null
+        stop()
+        setEngine("idle")
+        if (outcome === "deadline") {
           setProblem(
             `Stopped after ${DEADLINE_MS / 1000} seconds. The code may loop without ending. Axiom was shut down and will reload on the next run.`,
           )
-        } else if (!reply.ok) {
-          setProblem(reply.error ?? "The call failed.")
         }
-        return reply
-      } catch {
+        if (outcome === "slow-load") {
+          setProblem(
+            `Axiom did not finish loading in ${LOAD_DEADLINE_MS / 1000} seconds. Check the connection and try again.`,
+          )
+        }
         return null
-      } finally {
-        setBusy(false)
       }
+      // The spec or the code changed while this ran: the answer is for other text.
+      if (revision.current !== asked) return null
+      if (!outcome.ok) setProblem(outcome.error ?? "The call failed.")
+      return outcome
     },
     [load, stop],
   )
+
+  const changed = () => {
+    revision.current += 1
+    setReport(null)
+    setProblem("")
+    setNote("")
+  }
 
   const verify = async () => {
     setReport(null)
@@ -192,16 +226,16 @@ export function LiveDemo() {
     const reply = await call("draft", { code })
     if (reply?.ok) {
       const first = (reply.result as Draft).specs[0]
+      revision.current += 1
       setSpec(first.content)
-      setStatus(`Drafted a spec for ${first.name} from the code. Review it, then verify.`)
+      setNote(`Drafted a spec for ${first.name}. Review it, then verify.`)
     }
   }
 
   const preset = (next: string) => {
+    changed()
     setSpec(SPEC)
     setCode(next)
-    setReport(null)
-    setProblem("")
   }
 
   const passed = report?.outcome === "passed"
@@ -248,7 +282,10 @@ export function LiveDemo() {
               <textarea
                 id="demo-spec"
                 value={spec}
-                onChange={(event) => setSpec(event.target.value)}
+                onChange={(event) => {
+                  changed()
+                  setSpec(event.target.value)
+                }}
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -265,7 +302,10 @@ export function LiveDemo() {
               <textarea
                 id="demo-code"
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                onChange={(event) => {
+                  changed()
+                  setCode(event.target.value)
+                }}
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -283,14 +323,21 @@ export function LiveDemo() {
               <Wand2 className="h-4 w-4" />
               Draft a spec from this code
             </Button>
-            <Button variant="ghost" onClick={() => preset(BUGGY)} disabled={busy} className="gap-2">
-              <RotateCcw className="h-4 w-4" />
-              Reset
-            </Button>
+            {busy ? (
+              <Button variant="ghost" onClick={() => abort.current?.()} className="gap-2">
+                <Square className="h-4 w-4" />
+                Stop
+              </Button>
+            ) : (
+              <Button variant="ghost" onClick={() => preset(BUGGY)} className="gap-2">
+                <RotateCcw className="h-4 w-4" />
+                Reset
+              </Button>
+            )}
             <span className="text-sm text-muted-foreground" role="status" aria-live="polite">
               {engine === "idle" && "The first run downloads Python and Axiom, about 15 MB."}
               {engine === "loading" && `${status}…`}
-              {engine === "ready" && (busy ? "Running…" : `Axiom ${version} is loaded.`)}
+              {engine === "ready" && (busy ? "Running…" : note || `Axiom ${version} is loaded.`)}
             </span>
           </div>
 
@@ -337,7 +384,7 @@ export function LiveDemo() {
                     </p>
                     {invariant.counterexample !== undefined && (
                       <p className="mt-1 break-words text-muted-foreground">
-                        Input that breaks it: {JSON.stringify(invariant.counterexample)}
+                        Input that breaks it: {show(invariant.counterexample)}
                       </p>
                     )}
                     {invariant.counterexample === undefined && invariant.message && (

@@ -5,6 +5,7 @@ the visitor's browser.
 """
 
 import json
+import math
 import os
 from pathlib import Path
 
@@ -20,6 +21,32 @@ OPERATIONS = {
     "draft": tools.suggest_spec,
     "score": tools.score,
 }
+
+
+SAFE_INTEGER = 2**53 - 1
+
+
+def _for_javascript(value: object) -> object:
+    """Replace numbers JavaScript would change or reject with their text.
+
+    Args:
+        value: A result, possibly nested.
+
+    Returns:
+        The same structure, with integers beyond the range JavaScript holds
+        exactly, and floats that are not finite, as strings.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and abs(value) > SAFE_INTEGER:
+        return str(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _for_javascript(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_for_javascript(item) for item in value]
+    return value
 
 
 def version() -> str:
@@ -39,6 +66,6 @@ def run(operation: str, payload: str) -> str:
     """
     try:
         result = OPERATIONS[operation](ROOT, json.loads(payload))
-        return json.dumps({"ok": True, "result": result}, default=repr)
+        return json.dumps({"ok": True, "result": _for_javascript(result)}, default=repr)
     except Exception as error:  # every failure is shown to the visitor
         return json.dumps({"ok": False, "error": f"{type(error).__name__}: {error}"})
