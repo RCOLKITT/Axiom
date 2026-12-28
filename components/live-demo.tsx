@@ -113,11 +113,15 @@ export function LiveDemo() {
   // Counts changes to the spec or the code. A reply is shown only if it has not moved.
   const revision = useRef(0)
   const abort = useRef<(() => void) | null>(null)
+  const abandonLoad = useRef<(() => void) | null>(null)
 
   const stop = useCallback(() => {
     worker.current?.terminate()
     worker.current = null
     ready.current = null
+    // Settle a load that was still waiting, so nothing is left pending.
+    abandonLoad.current?.()
+    abandonLoad.current = null
     waiting.current.clear()
   }, [])
 
@@ -130,10 +134,12 @@ export function LiveDemo() {
     const created = new Worker("/axiom-demo/worker.js")
     worker.current = created
     ready.current = new Promise<void>((resolve, reject) => {
+      abandonLoad.current = () => reject(new Error("stopped"))
       created.onmessage = (event: MessageEvent) => {
         const message = event.data
         if (message.type === "progress") setStatus(message.text)
         if (message.type === "ready") {
+          abandonLoad.current = null
           setVersion(message.version)
           setEngine("ready")
           resolve()
@@ -167,9 +173,12 @@ export function LiveDemo() {
       const timers: ReturnType<typeof setTimeout>[] = []
       const outcome = await new Promise<Reply | Ended>((resolve) => {
         abort.current = () => resolve("stopped")
-        timers.push(setTimeout(() => resolve("slow-load"), LOAD_DEADLINE_MS))
+        const loading = setTimeout(() => resolve("slow-load"), LOAD_DEADLINE_MS)
+        timers.push(loading)
         load().then(
           () => {
+            // Loading is done: only the call's own deadline applies from here.
+            clearTimeout(loading)
             const id = nextId.current++
             timers.push(setTimeout(() => resolve("deadline"), DEADLINE_MS))
             waiting.current.set(id, resolve)
