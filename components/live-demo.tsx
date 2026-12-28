@@ -83,12 +83,14 @@ type Engine = "idle" | "loading" | "ready" | "failed"
 type Reply = { ok: boolean; result?: unknown; error?: string; ms: number }
 type Ended = "stopped" | "slow-load" | "deadline" | "load-failed"
 
-// The bridge sends a number JavaScript cannot hold exactly as text; show it without quotes.
+// The bridge sends a number JavaScript cannot hold exactly as {"$number": text}.
+// Show that text bare; a real string keeps its quotes.
 function show(value: unknown): string {
-  if (typeof value === "string" && /^(-?\d{16,}|nan|-?inf)$/.test(value)) return value
   if (Array.isArray(value)) return `[${value.map(show).join(", ")}]`
   if (value && typeof value === "object") {
-    const fields = Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${show(item)}`)
+    const entries = Object.entries(value)
+    if (entries.length === 1 && entries[0][0] === "$number") return String(entries[0][1])
+    const fields = entries.map(([key, item]) => `${JSON.stringify(key)}: ${show(item)}`)
     return `{${fields.join(", ")}}`
   }
   return JSON.stringify(value) ?? "undefined"
@@ -175,7 +177,20 @@ export function LiveDemo() {
         abort.current = () => resolve("stopped")
         const loading = setTimeout(() => resolve("slow-load"), LOAD_DEADLINE_MS)
         timers.push(loading)
-        load().then(
+        let loaded: Promise<void>
+        try {
+          loaded = load()
+        } catch (error) {
+          // The browser refused to start a worker at all.
+          stop()
+          setEngine("failed")
+          setProblem(
+            `Axiom could not be loaded in this browser: ${error instanceof Error ? error.message : String(error)}`,
+          )
+          resolve("load-failed")
+          return
+        }
+        loaded.then(
           () => {
             // Loading is done: only the call's own deadline applies from here.
             clearTimeout(loading)

@@ -24,6 +24,7 @@ OPERATIONS = {
 
 
 SAFE_INTEGER = 2**53 - 1
+NUMBER_TAG = "$number"
 
 
 def _for_javascript(value: object) -> object:
@@ -33,15 +34,16 @@ def _for_javascript(value: object) -> object:
         value: A result, possibly nested.
 
     Returns:
-        The same structure, with integers beyond the range JavaScript holds
-        exactly, and floats that are not finite, as strings.
+        The same structure, with each integer beyond the range JavaScript holds
+        exactly, and each float that is not finite, as {"$number": its text}.
+        Strings are left alone, so the page can tell the two apart.
     """
     if isinstance(value, bool):
         return value
     if isinstance(value, int) and abs(value) > SAFE_INTEGER:
-        return str(value)
+        return {NUMBER_TAG: str(value)}
     if isinstance(value, float) and not math.isfinite(value):
-        return str(value)
+        return {NUMBER_TAG: str(value)}
     if isinstance(value, dict):
         return {str(key): _for_javascript(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
