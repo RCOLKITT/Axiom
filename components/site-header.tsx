@@ -10,6 +10,7 @@ const REPO = "https://github.com/RCOLKITT/Axiom"
 
 const navLinks = [
   { label: "How It Works", href: "#how-it-works" },
+  { label: "Try It", href: "#try-it" },
   { label: "What It Checks", href: "#checks" },
   { label: "Where It Runs", href: "#where" },
   { label: "Docs", href: `${REPO}/blob/main/docs/getting-started.md` },
